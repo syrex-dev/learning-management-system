@@ -1,0 +1,65 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lms-poltekmi-app
+    restart: unless-stopped
+    environment:
+      APP_NAME: "LMS Poltekmi"
+      APP_ENV: local
+      APP_KEY: base64:sjDXUxTS+e1txojJ9n1ahMyYk9fGipHOx5ULchnZYbE=
+      APP_DEBUG: "true"
+      APP_URL: http://localhost:8080
+      APP_LOCALE: id
+      APP_FALLBACK_LOCALE: id
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: lms_poltekmi
+      DB_USERNAME: lms_user
+      DB_PASSWORD: lms_secret_password
+      SESSION_DRIVER: database
+      CACHE_STORE: database
+      QUEUE_CONNECTION: database
+    volumes:
+      - lms_public:/var/www/html/public
+      - lms_storage:/var/www/html/storage/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: lms-poltekmi-nginx
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - lms_public:/var/www/html/public:ro
+    depends_on:
+      - app
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: lms-poltekmi-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lms_poltekmi
+      POSTGRES_USER: lms_user
+      POSTGRES_PASSWORD: lms_secret_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - lms_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lms_user -d lms_poltekmi"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  lms_pgdata:
+  lms_public:
+  lms_storage:
