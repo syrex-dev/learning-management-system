@@ -16,6 +16,7 @@ if [ "${DB_CONNECTION:-pgsql}" = "pgsql" ]; then
 fi
 
 php artisan config:clear >/dev/null 2>&1 || true
+php artisan storage:link >/dev/null 2>&1 || true
 php artisan migrate --force
 
 # Jalankan seeder otomatis sekali saja jika tabel users masih kosong

@@ -22,11 +22,15 @@ class CourseClass extends Model
         'room',
         'capacity',
         'is_active',
+        'gamification_enabled',
     ];
 
     protected function casts(): array
     {
-        return ['is_active' => 'boolean'];
+        return [
+            'is_active' => 'boolean',
+            'gamification_enabled' => 'boolean',
+        ];
     }
 
     public function period(): BelongsTo
@@ -77,6 +81,11 @@ class CourseClass extends Model
     public function grades(): HasMany
     {
         return $this->hasMany(Grade::class, 'class_id');
+    }
+
+    public function evaluations(): HasMany
+    {
+        return $this->hasMany(CourseEvaluation::class, 'class_id');
     }
 
     public function announcements(): HasMany

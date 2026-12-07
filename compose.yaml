@@ -7,10 +7,10 @@ services:
     restart: unless-stopped
     environment:
       APP_NAME: "LMS Poltekmi"
-      APP_ENV: local
-      APP_KEY: base64:sjDXUxTS+e1txojJ9n1ahMyYk9fGipHOx5ULchnZYbE=
-      APP_DEBUG: "true"
-      APP_URL: http://localhost:8080
+      APP_ENV: ${APP_ENV:-production}
+      APP_KEY: ${APP_KEY:-base64:sjDXUxTS+e1txojJ9n1ahMyYk9fGipHOx5ULchnZYbE=}
+      APP_DEBUG: ${APP_DEBUG:-false}
+      APP_URL: ${APP_URL:-http://localhost:8080}
       APP_LOCALE: id
       APP_FALLBACK_LOCALE: id
       DB_CONNECTION: pgsql
@@ -20,14 +20,83 @@ services:
       DB_USERNAME: lms_user
       DB_PASSWORD: lms_secret_password
       SESSION_DRIVER: database
+      SESSION_LIFETIME: "30"
+      SESSION_ENCRYPT: "true"
       CACHE_STORE: database
       QUEUE_CONNECTION: database
+      REDIS_HOST: redis
     volumes:
       - lms_public:/var/www/html/public
       - lms_storage:/var/www/html/storage/app
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  queue:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lms-poltekmi-queue
+    restart: unless-stopped
+    command: ["php", "artisan", "queue:work", "--sleep=3", "--tries=3", "--max-time=3600"]
+    environment:
+      APP_NAME: "LMS Poltekmi"
+      APP_ENV: local
+      APP_KEY: base64:sjDXUxTS+e1txojJ9n1ahMyYk9fGipHOx5ULchnZYbE=
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: lms_poltekmi
+      DB_USERNAME: lms_user
+      DB_PASSWORD: lms_secret_password
+      QUEUE_CONNECTION: database
+      CACHE_STORE: database
+      REDIS_HOST: redis
+    volumes:
+      - lms_storage:/var/www/html/storage/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lms-poltekmi-scheduler
+    restart: unless-stopped
+    command: ["php", "artisan", "schedule:work"]
+    environment:
+      APP_NAME: "LMS Poltekmi"
+      APP_ENV: local
+      APP_KEY: base64:sjDXUxTS+e1txojJ9n1ahMyYk9fGipHOx5ULchnZYbE=
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: lms_poltekmi
+      DB_USERNAME: lms_user
+      DB_PASSWORD: lms_secret_password
+      QUEUE_CONNECTION: database
+      CACHE_STORE: database
+      REDIS_HOST: redis
+    volumes:
+      - lms_storage:/var/www/html/storage/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    container_name: lms-poltekmi-redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   nginx:
     image: nginx:1.27-alpine

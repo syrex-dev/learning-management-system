@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from '@inertiajs/react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { Check, ChevronDown, ChevronRight, Search, ShieldAlert, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Search, ShieldAlert, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 export function cn(...inputs: ClassValue[]) {
@@ -20,6 +20,9 @@ const STATUS_MAP: Record<string, { label: string; tone: StatusTone }> = {
     tepat_waktu: { label: 'Tepat Waktu', tone: 'info' },
     terlambat: { label: 'Terlambat', tone: 'warning' },
     dinilai: { label: 'Dinilai', tone: 'success' },
+    menunggu_rilis: { label: 'Menunggu Rilis', tone: 'info' },
+    dikumpulkan: { label: 'Dikumpulkan', tone: 'info' },
+    belum: { label: 'Belum Kumpul', tone: 'warning' },
     belum_kumpul: { label: 'Belum Kumpul', tone: 'warning' },
     terlewat: { label: 'Melewati Tenggat', tone: 'danger' },
     siap_dikerjakan: { label: 'Siap Dikerjakan', tone: 'accent' },
@@ -35,7 +38,11 @@ const STATUS_MAP: Record<string, { label: string; tone: StatusTone }> = {
     prioritas: { label: 'Prioritas PA', tone: 'danger' },
     aktif: { label: 'Aktif', tone: 'success' },
     nonaktif: { label: 'Nonaktif', tone: 'neutral' },
+    libur: { label: 'Libur', tone: 'warning' },
+    ditolak: { label: 'Ditolak', tone: 'danger' },
+    menunggu: { label: 'Menunggu', tone: 'warning' },
     berhasil: { label: 'Berhasil', tone: 'success' },
+    diperbarui: { label: 'Diperbarui', tone: 'info' },
     duplikat: { label: 'Duplikat Dilewati', tone: 'warning' },
     gagal: { label: 'Gagal Validasi', tone: 'danger' },
 };
@@ -46,22 +53,21 @@ const TONE_CLASSES: Record<StatusTone, string> = {
     success: 'bg-[var(--success-soft)] text-[var(--success)] border-[color-mix(in_srgb,var(--success)_25%,transparent)]',
     warning: 'bg-[var(--warning-soft)] text-[var(--warning)] border-[color-mix(in_srgb,var(--warning)_25%,transparent)]',
     danger: 'bg-[var(--danger-soft)] text-[var(--danger)] border-[color-mix(in_srgb,var(--danger)_25%,transparent)]',
-    accent: 'bg-[var(--accent-soft)] text-[var(--accent)] border-[color-mix(in_srgb,var(--accent)_25%,transparent)]',
+    accent: 'bg-[var(--accent-soft)] text-[var(--accent-fg)] border-[color-mix(in_srgb,var(--accent)_25%,transparent)]',
 };
 
-const COURSE_PALETTES = [
-    { bar: 'bg-blue-600', soft: 'bg-blue-600/10 text-blue-700 dark:text-blue-400', ring: '#2563eb' },
-    { bar: 'bg-emerald-600', soft: 'bg-emerald-600/10 text-emerald-700 dark:text-emerald-400', ring: '#059669' },
-    { bar: 'bg-amber-600', soft: 'bg-amber-600/10 text-amber-700 dark:text-amber-400', ring: '#d97706' },
-    { bar: 'bg-cyan-600', soft: 'bg-cyan-600/10 text-cyan-700 dark:text-cyan-400', ring: '#0891b2' },
-];
-
-export function getCourseTone(code: string) {
-    let hash = 0;
-    for (let i = 0; i < code.length; i++) {
-        hash = (hash * 31 + code.charCodeAt(i)) % 997;
-    }
-    return COURSE_PALETTES[hash % COURSE_PALETTES.length];
+/** Crisp monochrome academic badge for class codes without per-course color noise. */
+export function CourseCodeBadge({ code, className }: { code: string; className?: string }) {
+    return (
+        <span
+            className={cn(
+                'inline-flex items-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-2)]/80 px-2 py-0.5 font-mono text-[11px] font-semibold tracking-wide text-[var(--text)]',
+                className,
+            )}
+        >
+            {code}
+        </span>
+    );
 }
 
 export function getInitials(name: string): string {
@@ -118,7 +124,7 @@ export function UserAvatar({
         <span
             aria-label={name}
             className={cn(
-                'flex shrink-0 items-center justify-center bg-[var(--accent-soft)] font-mono font-bold text-[var(--accent)]',
+                'flex shrink-0 items-center justify-center bg-[var(--accent-soft)] font-mono font-bold text-[var(--accent-fg)]',
                 sizeCls[size],
                 className,
             )}
@@ -157,42 +163,36 @@ export function StatCard({
     icon?: LucideIcon;
     href?: string;
 }) {
-    const iconTone =
+    const iconTint =
         tone === 'warning'
-            ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
+            ? 'text-[var(--warning)]'
             : tone === 'info'
-                ? 'bg-[var(--info-soft)] text-[var(--info)]'
+                ? 'text-[var(--info)]'
                 : tone === 'success'
-                    ? 'bg-[var(--success-soft)] text-[var(--success)]'
-                    : 'bg-[var(--surface-2)] text-[var(--text-2)]';
+                    ? 'text-[var(--success)]'
+                    : 'text-[var(--text-3)]';
 
-    const borderHighlight =
+    const valueTint =
         tone === 'warning'
-            ? 'border-t-2 border-t-[var(--warning)]'
-            : tone === 'info'
-                ? 'border-t-2 border-t-[var(--info)]'
-                : tone === 'success'
-                    ? 'border-t-2 border-t-[var(--success)]'
-                    : '';
+            ? 'text-[var(--warning)]'
+            : tone === 'success'
+                ? 'text-[var(--success)]'
+                : 'text-[var(--text)]';
 
     const content = (
         <>
-            <div className="flex items-start justify-between gap-2">
-                <span className="text-[11.5px] font-medium text-[var(--text-2)] group-hover:text-[var(--text)] sm:text-[12px]">
-                    {label}
-                </span>
-                {Icon && (
-                    <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-transform group-hover:scale-105', iconTone)}>
-                        <Icon className="h-3.5 w-3.5" />
-                    </span>
-                )}
+            <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[var(--text-2)]">{label}</span>
+                {Icon && <Icon className={cn('h-4 w-4 shrink-0', iconTint)} />}
             </div>
             <div className="mt-2 sm:mt-2.5">
-                <div className="text-xl font-semibold tracking-tight text-[var(--text)] tabular-nums sm:text-2xl">{value}</div>
-                <div className="mt-0.5 flex items-center justify-between gap-1 sm:mt-1">
-                    {sub ? <p className="truncate text-[11px] text-[var(--text-3)]">{sub}</p> : <span />}
+                <div className={cn('text-2xl font-semibold tracking-tight tabular-nums sm:text-[26px]', valueTint)}>
+                    {value}
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                    {sub ? <p className="truncate text-[11.5px] text-[var(--text-3)]">{sub}</p> : <span />}
                     {href && (
-                        <span className="shrink-0 text-[11px] font-medium text-[var(--accent)] opacity-75 transition-all group-hover:translate-x-0.5 group-hover:opacity-100">
+                        <span className="shrink-0 text-[11px] font-medium text-[var(--accent-fg)]">
                             Buka →
                         </span>
                     )}
@@ -205,10 +205,7 @@ export function StatCard({
         return (
             <Link
                 href={href}
-                className={cn(
-                    'card-surface interactive-card group flex min-h-[100px] min-w-0 flex-col justify-between rounded-xl p-3.5 sm:min-h-[112px] sm:p-4',
-                    borderHighlight,
-                )}
+                className="card-surface interactive-card group flex h-full min-h-[100px] min-w-0 flex-col justify-between rounded-xl p-3.5 sm:min-h-[110px] sm:p-4"
             >
                 {content}
             </Link>
@@ -216,12 +213,7 @@ export function StatCard({
     }
 
     return (
-        <div
-            className={cn(
-                'card-surface flex min-h-[100px] min-w-0 flex-col justify-between rounded-xl p-3.5 sm:min-h-[112px] sm:p-4',
-                borderHighlight,
-            )}
-        >
+        <div className="card-surface flex h-full min-h-[100px] min-w-0 flex-col justify-between rounded-xl p-3.5 sm:min-h-[110px] sm:p-4">
             {content}
         </div>
     );
@@ -245,10 +237,10 @@ export function SectionCard({
     return (
         <section className={cn('card-surface w-full min-w-0 overflow-hidden rounded-xl', className)}>
             {(title || action) && (
-                <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border)] bg-[var(--surface-2)]/45 px-3.5 py-2.5 sm:gap-3 sm:px-5 sm:py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border)] px-4 py-3 sm:gap-3 sm:px-5 sm:py-3.5">
                     <div className="min-w-0 flex-1">
-                        {title && <h2 className="truncate text-[13.5px] font-semibold text-[var(--text)]">{title}</h2>}
-                        {subtitle && <p className="mt-0.5 text-[11px] leading-snug text-[var(--text-3)] sm:text-[11.5px]">{subtitle}</p>}
+                        {title && <h2 className="truncate text-sm font-semibold text-[var(--text)]">{title}</h2>}
+                        {subtitle && <p className="mt-0.5 text-xs leading-snug text-[var(--text-3)]">{subtitle}</p>}
                     </div>
                     {action && <div className="flex max-w-full flex-wrap items-center gap-2">{action}</div>}
                 </div>
@@ -264,41 +256,88 @@ export function PageHeader({
     description,
     breadcrumbs,
     actions,
+    showDescription = true,
 }: {
     eyebrow?: string;
     title: string;
     description?: string;
     breadcrumbs?: Array<{ label: string; href?: string }>;
     actions?: React.ReactNode;
+    showDescription?: boolean;
 }) {
+    const showBreadcrumbs = Boolean(breadcrumbs && breadcrumbs.length >= 2);
+    const parentCrumb =
+        showBreadcrumbs && breadcrumbs && breadcrumbs.length >= 2
+            ? breadcrumbs[breadcrumbs.length - 2]
+            : null;
+    const currentCrumb =
+        showBreadcrumbs && breadcrumbs && breadcrumbs.length >= 1
+            ? breadcrumbs[breadcrumbs.length - 1]
+            : null;
+
     return (
-        <div className="flex w-full min-w-0 flex-col gap-2.5 sm:flex-row sm:items-end sm:justify-between sm:gap-3">
-            <div className="min-w-0">
-                {breadcrumbs && breadcrumbs.length > 0 && (
-                    <nav className="mb-1 flex flex-wrap items-center gap-1 text-[11px] text-[var(--text-3)] sm:mb-1.5" aria-label="Breadcrumb">
+        <div className="border-b border-[var(--border)] pb-3">
+            {showBreadcrumbs && breadcrumbs && (
+                <>
+                    {/* Mobile: Clear Back Button + Active Class/Item Label */}
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 sm:hidden">
+                        {parentCrumb?.href ? (
+                            <Link
+                                href={parentCrumb.href}
+                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent-fg)]"
+                            >
+                                <ArrowLeft className="h-3.5 w-3.5 text-[var(--text-2)]" />
+                                <span>{parentCrumb.label}</span>
+                            </Link>
+                        ) : (
+                            <span />
+                        )}
+                        {currentCrumb && (
+                            <span className="rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--text-2)]">
+                                {currentCrumb.label}
+                            </span>
+                        )}
+                    </div>
+
+                    {/* Desktop/Tablet: Clear Readable Hierarchy Bar */}
+                    <nav
+                        className="mb-2 hidden flex-wrap items-center gap-1.5 text-xs text-[var(--text-3)] sm:inline-flex"
+                        aria-label="Breadcrumb"
+                    >
                         {breadcrumbs.map((b, idx) => (
                             <React.Fragment key={idx}>
-                                {idx > 0 && <ChevronRight className="h-3 w-3" />}
+                                {idx > 0 && <ChevronRight className="h-3.5 w-3.5 text-[var(--text-3)]/70" />}
                                 {b.href ? (
-                                    <Link href={b.href} className="hover:text-[var(--accent)]">
+                                    <Link
+                                        href={b.href}
+                                        className="rounded px-1.5 py-0.5 font-medium text-[var(--text-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--accent-fg)]"
+                                    >
                                         {b.label}
                                     </Link>
                                 ) : (
-                                    <span className="font-medium text-[var(--text-2)]">{b.label}</span>
+                                    <span className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[11.5px] font-semibold text-[var(--text)]">
+                                        {b.label}
+                                    </span>
                                 )}
                             </React.Fragment>
                         ))}
                     </nav>
-                )}
-                {eyebrow && (
-                    <div className="font-mono text-[10.5px] font-medium tracking-wider text-[var(--accent)] uppercase sm:text-[11px]">
-                        {eyebrow}
-                    </div>
-                )}
-                <h1 className="mt-0.5 text-lg font-semibold tracking-tight text-[var(--text)] sm:text-2xl">{title}</h1>
-                {description && <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[var(--text-2)] sm:text-[13px]">{description}</p>}
+                </>
+            )}
+
+            <div className="flex w-full min-w-0 flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                <div className="min-w-0 flex-1">
+                    {eyebrow && (
+                        <div className="mb-1 text-[11px] font-semibold tracking-wider text-[var(--accent-fg)] uppercase">{eyebrow}</div>
+                    )}
+                    <h1 className="text-lg font-semibold tracking-tight text-[var(--text)] sm:text-xl">{title}</h1>
+                    {showDescription && description && (
+                        <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[var(--text-2)]">{description}</p>
+                    )}
+                </div>
+
+                {actions && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div>}
             </div>
-            {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
         </div>
     );
 }
@@ -342,18 +381,38 @@ export function ProgressRing({ percent, color = '#1d4ed8', size = 44 }: { percen
 }
 
 export function GradeDistributionBars({ distribution }: { distribution: Record<string, number> }) {
+    const entries = Object.entries(distribution);
     const maxVal = Math.max(1, ...Object.values(distribution));
+    const barColor = (letter: string) => {
+        if (letter === 'A' || letter === 'AB') return 'bg-[var(--success)]';
+        if (letter === 'B' || letter === 'BC') return 'bg-[var(--accent)]';
+        if (letter === 'C') return 'bg-[var(--warning)]';
+        if (letter === 'D' || letter === 'E') return 'bg-[var(--danger)]';
+        return 'bg-[var(--accent)]';
+    };
+
     return (
-        <div className="flex items-end gap-2 pt-1">
-            {Object.entries(distribution).map(([letter, count]) => {
-                const heightPct = Math.max(10, Math.round((count / maxVal) * 100));
+        <div className="flex items-end gap-1.5 pt-1">
+            {entries.map(([letter, count]) => {
+                const heightPct = Math.max(16, Math.round((count / maxVal) * 100));
                 return (
-                    <div key={letter} className="flex flex-1 flex-col items-center gap-1">
-                        <span className="font-mono text-[10px] text-[var(--text-3)] tabular-nums">{count}</span>
-                        <div className="flex h-10 w-full items-end rounded bg-[var(--surface-2)] p-0.5">
+                    <div
+                        key={letter}
+                        title={`${letter}: ${count} mahasiswa`}
+                        className="flex flex-1 flex-col items-center gap-1"
+                    >
+                        <span
+                            className={cn(
+                                'font-mono text-[10px] tabular-nums',
+                                count > 0 ? 'font-semibold text-[var(--text)]' : 'text-[var(--text-3)]',
+                            )}
+                        >
+                            {count}
+                        </span>
+                        <div className="flex h-10 w-full items-end rounded-md bg-[var(--surface-2)]/80 p-0.5">
                             <div
-                                className="w-full rounded-sm bg-[var(--accent)] transition-all"
-                                style={{ height: `${count === 0 ? 8 : heightPct}%`, opacity: count === 0 ? 0.2 : 1 }}
+                                className={cn('w-full rounded-[3px] transition-all', count > 0 ? barColor(letter) : 'bg-[var(--border)]')}
+                                style={{ height: `${count === 0 ? 10 : heightPct}%`, opacity: count === 0 ? 0.55 : 0.92 }}
                             />
                         </div>
                         <span className="font-mono text-[10px] font-semibold text-[var(--text-2)]">{letter}</span>
@@ -370,6 +429,7 @@ export function ConfirmDialog({
     description,
     confirmLabel = 'Konfirmasi',
     danger = false,
+    loading = false,
     onConfirm,
     onCancel,
 }: {
@@ -378,56 +438,119 @@ export function ConfirmDialog({
     description: string;
     confirmLabel?: string;
     danger?: boolean;
+    loading?: boolean;
     onConfirm: () => void;
     onCancel: () => void;
 }) {
+    const titleId = React.useId();
+
+    React.useEffect(() => {
+        if (!open) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && !loading) {
+                onCancel();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [open, loading, onCancel]);
+
     if (!open) return null;
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="fixed inset-0 bg-black/50 backdrop-blur-[2px]" onClick={onCancel} />
-            <div className="relative z-10 w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl">
+        <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
+            <div
+                className="fixed inset-0 bg-black/50 backdrop-blur-sm"
+                onClick={() => {
+                    if (!loading) onCancel();
+                }}
+            />
+            <div className="popover-surface relative z-10 w-full max-w-md rounded-xl border p-5">
                 <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-2.5">
                         <span
                             className={cn(
-                                'flex h-8 w-8 items-center justify-center rounded-lg',
-                                danger ? 'bg-[var(--danger-soft)] text-[var(--danger)]' : 'bg-[var(--accent-soft)] text-[var(--accent)]',
+                                'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                                danger ? 'bg-[var(--danger-soft)] text-[var(--danger)]' : 'bg-[var(--accent-soft)] text-[var(--accent-fg)]',
                             )}
                         >
                             <ShieldAlert className="h-4 w-4" />
                         </span>
-                        <h3 className="text-sm font-semibold text-[var(--text)]">{title}</h3>
+                        <h3 id={titleId} className="text-sm font-semibold text-[var(--text)]">
+                            {title}
+                        </h3>
                     </div>
                     <button
                         type="button"
+                        disabled={loading}
+                        aria-label="Tutup dialog"
                         onClick={onCancel}
-                        className="rounded p-1 text-[var(--text-3)] hover:bg-[var(--surface-2)]"
+                        className="rounded p-1 text-[var(--text-3)] hover:bg-[var(--surface-2)] disabled:opacity-50"
                     >
                         <X className="h-4 w-4" />
                     </button>
                 </div>
                 <p className="mt-3 text-xs leading-relaxed text-[var(--text-2)]">{description}</p>
-                <div className="mt-5 flex justify-end gap-2">
+                <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                     <button
                         type="button"
+                        autoFocus
+                        disabled={loading}
                         onClick={onCancel}
-                        className="h-9 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3.5 text-xs font-medium text-[var(--text-2)] hover:bg-[var(--surface-2)]"
+                        className="h-9 rounded-md border border-[var(--border)] bg-[var(--surface)] px-3.5 text-xs font-medium text-[var(--text-2)] hover:bg-[var(--surface-2)] disabled:opacity-50"
                     >
                         Batal
                     </button>
                     <button
                         type="button"
+                        disabled={loading}
                         onClick={onConfirm}
                         className={cn(
-                            'h-9 rounded-md px-4 text-xs font-medium text-white',
-                            danger ? 'bg-[var(--danger)]' : 'bg-[var(--accent)] hover:bg-[var(--accent-hover)]',
+                            'h-9 rounded-md px-4 text-xs font-medium text-white disabled:opacity-60',
+                            danger ? 'bg-[var(--danger)] hover:opacity-90' : 'bg-[var(--accent)] hover:bg-[var(--accent-hover)]',
                         )}
                     >
-                        {confirmLabel}
+                        {loading ? 'Memproses...' : confirmLabel}
                     </button>
                 </div>
             </div>
+        </div>
+    );
+}
+
+export function EmptyState({
+    icon: Icon,
+    title,
+    description,
+    action,
+    className,
+}: {
+    icon?: LucideIcon;
+    title: string;
+    description?: string;
+    action?: React.ReactNode;
+    className?: string;
+}) {
+    return (
+        <div
+            className={cn(
+                'flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)]/60 px-4 py-8 text-center',
+                className,
+            )}
+        >
+            {Icon && (
+                <span className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text-3)]">
+                    <Icon className="h-5 w-5" />
+                </span>
+            )}
+            <p className="text-xs font-semibold text-[var(--text)]">{title}</p>
+            {description && <p className="mt-1 max-w-md text-[11.5px] leading-relaxed text-[var(--text-3)]">{description}</p>}
+            {action && <div className="mt-3.5">{action}</div>}
         </div>
     );
 }
@@ -471,6 +594,7 @@ interface ParsedOption {
     value: string;
     label: string;
     disabled: boolean;
+    group?: string;
 }
 
 function extractNodeText(node: React.ReactNode): string {
@@ -483,11 +607,16 @@ function extractNodeText(node: React.ReactNode): string {
     return '';
 }
 
-function collectSelectOptions(children: React.ReactNode, acc: ParsedOption[] = []): ParsedOption[] {
+function collectSelectOptions(
+    children: React.ReactNode,
+    acc: ParsedOption[] = [],
+    currentGroup?: string,
+): ParsedOption[] {
     React.Children.forEach(children, (child) => {
         if (!React.isValidElement(child)) return;
         const props = child.props as {
             value?: string | number;
+            label?: string;
             disabled?: boolean;
             children?: React.ReactNode;
         };
@@ -498,9 +627,12 @@ function collectSelectOptions(children: React.ReactNode, acc: ParsedOption[] = [
                 value: val,
                 label: label || val,
                 disabled: Boolean(props.disabled),
+                group: currentGroup,
             });
+        } else if (child.type === 'optgroup' && props?.children) {
+            collectSelectOptions(props.children, acc, props.label ? String(props.label) : currentGroup);
         } else if (props?.children) {
-            collectSelectOptions(props.children, acc);
+            collectSelectOptions(props.children, acc, currentGroup);
         }
     });
     return acc;
@@ -548,10 +680,11 @@ export function Select({
         const spaceBelow = window.innerHeight - rect.bottom;
         const spaceAbove = rect.top;
         const placeAbove = spaceBelow < 240 && spaceAbove > spaceBelow;
+        const menuWidth = Math.min(Math.max(rect.width, 112), window.innerWidth - 16);
         setCoords({
             top: placeAbove ? rect.top - 6 : rect.bottom + 6,
-            left: Math.max(8, Math.min(rect.left, window.innerWidth - Math.max(rect.width, 220) - 8)),
-            width: Math.max(rect.width, 160),
+            left: Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8)),
+            width: menuWidth,
             placeAbove,
         });
     }, []);
@@ -566,7 +699,20 @@ export function Select({
             setOpen(false);
         };
         const handleKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') setOpen(false);
+            if (e.key === 'Escape') {
+                setOpen(false);
+                triggerRef.current?.focus();
+            } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                const buttons = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('button[role="option"]:not(:disabled)') ?? []);
+                if (buttons.length === 0) return;
+                e.preventDefault();
+                const currentIdx = buttons.findIndex((b) => b === document.activeElement);
+                const nextIdx =
+                    e.key === 'ArrowDown'
+                        ? (currentIdx + 1) % buttons.length
+                        : (currentIdx - 1 + buttons.length) % buttons.length;
+                buttons[nextIdx]?.focus();
+            }
         };
         const handleScroll = (e: Event) => {
             if (menuRef.current?.contains(e.target as Node)) return;
@@ -588,7 +734,12 @@ export function Select({
     const visibleOptions = React.useMemo(() => {
         const q = query.trim().toLowerCase();
         if (!q) return options;
-        return options.filter((o) => o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q));
+        return options.filter(
+            (o) =>
+                o.label.toLowerCase().includes(q) ||
+                o.value.toLowerCase().includes(q) ||
+                (o.group ?? '').toLowerCase().includes(q),
+        );
     }, [options, query]);
 
     const handleSelect = (opt: ParsedOption) => {
@@ -602,6 +753,7 @@ export function Select({
         }
         setOpen(false);
         setQuery('');
+        triggerRef.current?.focus();
     };
 
     return (
@@ -630,7 +782,7 @@ export function Select({
                 <ChevronDown
                     className={cn(
                         'h-3.5 w-3.5 shrink-0 text-[var(--text-3)] transition-transform duration-150',
-                        open && 'rotate-180 text-[var(--accent)]',
+                        open && 'rotate-180 text-[var(--accent-fg)]',
                     )}
                 />
             </button>
@@ -650,7 +802,7 @@ export function Select({
                             transform: coords.placeAbove ? 'translateY(-100%)' : undefined,
                             zIndex: 9999,
                         }}
-                        className="overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] p-1.5 text-[var(--text)] shadow-[var(--shadow-elevated)]"
+                        className="popover-surface overflow-hidden rounded-xl border p-1.5 text-[var(--text)]"
                     >
                         {options.length >= 8 && (
                             <div className="mb-1.5 border-b border-[var(--border)] px-1 pb-1.5">
@@ -673,28 +825,41 @@ export function Select({
                                     Opsi tidak ditemukan
                                 </div>
                             ) : (
-                                visibleOptions.map((opt) => {
+                                visibleOptions.map((opt, idx) => {
                                     const isSelected = selectedOption?.value === opt.value;
+                                    const prevGroup = idx > 0 ? visibleOptions[idx - 1]?.group : undefined;
+                                    const showGroupHeader = Boolean(opt.group) && opt.group !== prevGroup;
                                     return (
-                                        <button
-                                            key={`${opt.value}-${opt.label}`}
-                                            type="button"
-                                            role="option"
-                                            aria-selected={isSelected}
-                                            disabled={opt.disabled}
-                                            onClick={() => handleSelect(opt)}
-                                            className={cn(
-                                                'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors',
-                                                opt.disabled
-                                                    ? 'cursor-not-allowed opacity-45'
-                                                    : isSelected
-                                                        ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
-                                                        : 'text-[var(--text)] hover:bg-[var(--surface-2)] hover:text-[var(--accent)]',
+                                        <React.Fragment key={`${opt.group ?? ''}-${opt.value}-${opt.label}`}>
+                                            {showGroupHeader && (
+                                                <div
+                                                    className={cn(
+                                                        'px-2.5 pt-2 pb-1 text-[10px] font-semibold tracking-wide text-[var(--text-3)] uppercase',
+                                                        idx > 0 && 'mt-1 border-t border-[var(--border)]',
+                                                    )}
+                                                >
+                                                    {opt.group}
+                                                </div>
                                             )}
-                                        >
-                                            <span className="truncate">{opt.label}</span>
-                                            {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />}
-                                        </button>
+                                            <button
+                                                type="button"
+                                                role="option"
+                                                aria-selected={isSelected}
+                                                disabled={opt.disabled}
+                                                onClick={() => handleSelect(opt)}
+                                                className={cn(
+                                                    'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors',
+                                                    opt.disabled
+                                                        ? 'cursor-not-allowed opacity-45'
+                                                        : isSelected
+                                                            ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent-fg)]'
+                                                            : 'text-[var(--text)] hover:bg-[var(--surface-2)] hover:text-[var(--accent-fg)]',
+                                                )}
+                                            >
+                                                <span className="truncate">{opt.label}</span>
+                                                {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-[var(--accent-fg)]" />}
+                                            </button>
+                                        </React.Fragment>
                                     );
                                 })
                             )}
@@ -703,5 +868,165 @@ export function Select({
                     document.body,
                 )}
         </>
+    );
+}
+
+/** Shared client-side pagination state helper with automatic bounds clamping. */
+export function useClientPagination<T>(items: T[], defaultPageSize = 12) {
+    const [page, setPage] = React.useState(1);
+    const [pageSize, setPageSize] = React.useState(defaultPageSize);
+
+    const totalItems = items.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    const safePage = Math.min(page, totalPages);
+
+    React.useEffect(() => {
+        if (page > totalPages) {
+            setPage(totalPages);
+        }
+    }, [page, totalPages]);
+
+    const pagedItems = React.useMemo(
+        () => items.slice((safePage - 1) * pageSize, safePage * pageSize),
+        [items, safePage, pageSize],
+    );
+
+    return {
+        page: safePage,
+        setPage,
+        pageSize,
+        setPageSize: (nextSize: number) => {
+            setPageSize(nextSize);
+            setPage(1);
+        },
+        totalItems,
+        totalPages,
+        pagedItems,
+    };
+}
+
+function buildPageNumbers(current: number, total: number): Array<number | 'ellipsis'> {
+    if (total <= 7) {
+        return Array.from({ length: total }, (_, i) => i + 1);
+    }
+    const pages: Array<number | 'ellipsis'> = [1];
+    const start = Math.max(2, current - 1);
+    const end = Math.min(total - 1, current + 1);
+
+    if (start > 2) pages.push('ellipsis');
+    for (let i = start; i <= end; i++) pages.push(i);
+    if (end < total - 1) pages.push('ellipsis');
+    pages.push(total);
+    return pages;
+}
+
+/** Consistent pagination bar with item range, per-page switcher, and smart page numbers. */
+export function Pagination({
+    page,
+    totalPages,
+    totalItems,
+    pageSize,
+    onPageChange,
+    onPageSizeChange,
+    pageSizeOptions = [10, 12, 25, 50],
+    itemLabel = 'data',
+    className,
+}: {
+    page: number;
+    totalPages: number;
+    totalItems: number;
+    pageSize: number;
+    onPageChange: (nextPage: number) => void;
+    onPageSizeChange?: (nextSize: number) => void;
+    pageSizeOptions?: number[];
+    itemLabel?: string;
+    className?: string;
+}) {
+    if (totalItems === 0) return null;
+
+    const from = (page - 1) * pageSize + 1;
+    const to = Math.min(totalItems, page * pageSize);
+    const tokens = buildPageNumbers(page, totalPages);
+
+    return (
+        <div
+            className={cn(
+                'mt-4 flex flex-col gap-3 border-t border-[var(--border)] pt-3.5 text-xs text-[var(--text-3)] sm:flex-row sm:items-center sm:justify-between',
+                className,
+            )}
+        >
+            <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-mono tabular-nums">
+                    Menampilkan <strong className="text-[var(--text)]">{from}-{to}</strong> dari{' '}
+                    <strong className="text-[var(--text)]">{totalItems}</strong> {itemLabel}
+                </span>
+                {onPageSizeChange && totalItems > Math.min(...pageSizeOptions) && (
+                    <div className="flex items-center gap-1.5">
+                        <span className="text-[11px]">Baris:</span>
+                        <Select
+                            value={String(pageSize)}
+                            onChange={(e) => onPageSizeChange(Number(e.target.value))}
+                            aria-label="Jumlah baris per halaman"
+                            className="h-8 min-w-[68px] px-2.5 font-mono text-[11px] font-medium"
+                        >
+                            {Array.from(new Set([...pageSizeOptions, pageSize]))
+                                .sort((a, b) => a - b)
+                                .map((sz) => (
+                                    <option key={sz} value={String(sz)}>
+                                        {sz}
+                                    </option>
+                                ))}
+                        </Select>
+                    </div>
+                )}
+            </div>
+
+            {totalPages > 1 && (
+                <div className="flex flex-wrap items-center gap-1">
+                    <button
+                        type="button"
+                        disabled={page <= 1}
+                        onClick={() => onPageChange(page - 1)}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[11px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent-fg)] disabled:pointer-events-none disabled:opacity-40"
+                    >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">Sebelumnya</span>
+                    </button>
+
+                    {tokens.map((tok, i) =>
+                        tok === 'ellipsis' ? (
+                            <span key={`el-${i}`} className="px-1.5 font-mono text-[11px] text-[var(--text-3)]">
+                                …
+                            </span>
+                        ) : (
+                            <button
+                                key={tok}
+                                type="button"
+                                onClick={() => onPageChange(tok)}
+                                aria-current={tok === page ? 'page' : undefined}
+                                className={cn(
+                                    'inline-flex h-8 min-w-[2rem] items-center justify-center rounded-lg border px-2 font-mono text-[11px] font-medium tabular-nums transition-colors',
+                                    tok === page
+                                        ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-2)] hover:border-[var(--accent)] hover:text-[var(--accent-fg)]',
+                                )}
+                            >
+                                {tok}
+                            </button>
+                        ),
+                    )}
+
+                    <button
+                        type="button"
+                        disabled={page >= totalPages}
+                        onClick={() => onPageChange(page + 1)}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[11px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent-fg)] disabled:pointer-events-none disabled:opacity-40"
+                    >
+                        <span className="hidden sm:inline">Berikutnya</span>
+                        <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                </div>
+            )}
+        </div>
     );
 }

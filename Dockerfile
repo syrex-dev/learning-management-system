@@ -13,7 +13,7 @@ WORKDIR /app
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-scripts
 
-FROM php:8.4-fpm-alpine AS app
+FROM php:8.5-fpm-alpine AS app
 WORKDIR /var/www/html
 
 RUN apk add --no-cache \
@@ -21,6 +21,7 @@ RUN apk add --no-cache \
     curl \
     icu-dev \
     libzip-dev \
+    postgresql-client \
     postgresql-dev \
     sqlite-dev \
     oniguruma-dev \
@@ -31,8 +32,7 @@ RUN apk add --no-cache \
         zip \
         intl \
         mbstring \
-        bcmath \
-        opcache
+        bcmath
 
 COPY docker/php/local.ini /usr/local/etc/php/conf.d/99-lms.ini
 COPY docker/entrypoint.sh /usr/local/bin/lms-entrypoint.sh

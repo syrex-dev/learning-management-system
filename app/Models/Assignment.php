@@ -13,11 +13,14 @@ class Assignment extends Model
         'course_session_id',
         'title',
         'description',
+        'attachment_path',
+        'attachment_name',
         'due_at',
         'max_score',
         'rubric',
         'allow_reupload',
         'allow_late',
+        'is_group_assignment',
         'is_published',
     ];
 
@@ -28,8 +31,19 @@ class Assignment extends Model
             'rubric' => 'array',
             'allow_reupload' => 'boolean',
             'allow_late' => 'boolean',
+            'is_group_assignment' => 'boolean',
             'is_published' => 'boolean',
         ];
+    }
+
+    public function groups(): HasMany
+    {
+        return $this->hasMany(AssignmentGroup::class);
+    }
+
+    public function overrides(): HasMany
+    {
+        return $this->hasMany(AssignmentOverride::class);
     }
 
     public function courseClass(): BelongsTo

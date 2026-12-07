@@ -40,8 +40,17 @@ class AcademicEvent extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
-    public static function categoryLabel(string $category): string
+    public static function categoryLabel(string $category, ?array $labelMap = null): string
     {
+        if ($labelMap !== null && isset($labelMap[$category])) {
+            return $labelMap[$category];
+        }
+
+        $fromDb = AcademicEventCategory::query()->where('slug', $category)->value('name');
+        if ($fromDb) {
+            return $fromDb;
+        }
+
         return match ($category) {
             'perkuliahan' => 'Perkuliahan',
             'ujian' => 'Pekan Ujian (UTS / UAS)',

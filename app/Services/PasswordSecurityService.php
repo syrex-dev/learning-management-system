@@ -8,6 +8,7 @@ use App\Models\PasswordResetRequest;
 use App\Models\User;
 use App\Models\UserNotification;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 
@@ -18,12 +19,14 @@ class PasswordSecurityService
     public const MAX_OTP_ATTEMPTS = 5;
 
     /**
-     * Terbitkan OTP 6-digit dan kirim melalui email terdaftar pengguna.
+     * Terbitkan OTP 6-digit ke email aktif pengguna (email pribadi terverifikasi jika ada,
+     * atau email login kampus jika belum ditautkan).
      *
      * @return array{email: string, expires_in_minutes: int, dev_otp: string|null}
      */
     public static function issueEmailOtp(User $user, string $purpose, ?Request $request = null): array
     {
+        $targetEmail = $user->preferredEmail();
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
 
         PasswordOtp::query()
@@ -34,7 +37,7 @@ class PasswordSecurityService
 
         PasswordOtp::query()->create([
             'user_id' => $user->id,
-            'email' => $user->email,
+            'email' => $targetEmail,
             'purpose' => $purpose,
             'code_hash' => Hash::make($code),
             'attempts' => 0,
@@ -42,27 +45,171 @@ class PasswordSecurityService
             'created_at' => now(),
         ]);
 
-        Mail::to($user->email)->send(
-            new PasswordOtpMail($user, $code, $purpose, self::OTP_TTL_MINUTES)
-        );
+        $mailable = new PasswordOtpMail($user, $code, $purpose, self::OTP_TTL_MINUTES);
+        if (app()->runningUnitTests() || in_array((string) config('queue.default', 'sync'), ['sync', 'null'], true)) {
+            Mail::to($targetEmail)->send($mailable);
+        } else {
+            Mail::to($targetEmail)->queue($mailable);
+        }
 
         AuditLogger::log(
             'PASSWORD_OTP_SENT',
-            "Kode OTP verifikasi ({$purpose}) dikirim ke email {$user->email} untuk akun {$user->identifier}.",
+            "Kode OTP verifikasi ({$purpose}) dikirim ke email {$targetEmail} untuk akun {$user->identifier}.",
             $user,
             'User',
             $user->id,
-            ['purpose' => $purpose, 'email' => $user->email],
+            ['purpose' => $purpose, 'email' => $targetEmail],
             $request
         );
 
         $isSimulatedMailer = in_array(config('mail.default'), ['log', 'array'], true);
 
         return [
-            'email' => $user->email,
+            'email' => $targetEmail,
             'expires_in_minutes' => self::OTP_TTL_MINUTES,
             'dev_otp' => (app()->environment('local') && $isSimulatedMailer) ? $code : null,
         ];
+    }
+
+    /**
+     * Terbitkan OTP 6-digit untuk memverifikasi alamat email pribadi baru milik pengguna.
+     *
+     * @return array{email: string, expires_in_minutes: int, dev_otp: string|null}
+     */
+    public static function issuePersonalEmailVerificationOtp(User $user, string $rawEmail, ?Request $request = null): array
+    {
+        $targetEmail = strtolower(trim($rawEmail));
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+
+        PasswordOtp::query()
+            ->where('user_id', $user->id)
+            ->where('purpose', 'verify_personal_email')
+            ->whereNull('used_at')
+            ->update(['used_at' => now()]);
+
+        PasswordOtp::query()->create([
+            'user_id' => $user->id,
+            'email' => $targetEmail,
+            'purpose' => 'verify_personal_email',
+            'code_hash' => Hash::make($code),
+            'attempts' => 0,
+            'expires_at' => now()->addMinutes(self::OTP_TTL_MINUTES),
+            'created_at' => now(),
+        ]);
+
+        $user->update(['pending_personal_email' => $targetEmail]);
+
+        $mailable = new PasswordOtpMail($user, $code, 'verify_personal_email', self::OTP_TTL_MINUTES);
+        if (app()->runningUnitTests() || in_array((string) config('queue.default', 'sync'), ['sync', 'null'], true)) {
+            Mail::to($targetEmail)->send($mailable);
+        } else {
+            Mail::to($targetEmail)->queue($mailable);
+        }
+
+        AuditLogger::log(
+            'PERSONAL_EMAIL_OTP_SENT',
+            "{$user->name} ({$user->identifier}) meminta kode OTP verifikasi untuk email pribadi {$targetEmail}.",
+            $user,
+            'User',
+            $user->id,
+            ['pending_email' => $targetEmail],
+            $request
+        );
+
+        $isSimulatedMailer = in_array(config('mail.default'), ['log', 'array'], true);
+
+        return [
+            'email' => $targetEmail,
+            'expires_in_minutes' => self::OTP_TTL_MINUTES,
+            'dev_otp' => (app()->environment('local') && $isSimulatedMailer) ? $code : null,
+        ];
+    }
+
+    /**
+     * Validasi OTP verifikasi email pribadi, ikat email secara atomik, dan kirim konfirmasi awal.
+     */
+    public static function verifyPersonalEmailOtp(User $user, string $otpCode, ?Request $request = null): ?string
+    {
+        $otp = PasswordOtp::query()
+            ->where('user_id', $user->id)
+            ->where('purpose', 'verify_personal_email')
+            ->whereNull('used_at')
+            ->latest('id')
+            ->first();
+
+        if (! $otp) {
+            return 'Belum ada kode OTP aktif untuk email pribadi. Silakan kirim kode OTP terlebih dahulu.';
+        }
+
+        if ($otp->expires_at->isPast()) {
+            $otp->update(['used_at' => now()]);
+
+            return 'Kode OTP sudah kedaluwarsa (lebih dari 10 menit). Silakan minta kode OTP baru.';
+        }
+
+        if ($otp->attempts >= self::MAX_OTP_ATTEMPTS) {
+            $otp->update(['used_at' => now()]);
+
+            return 'Terlalu banyak percobaan OTP salah (maksimal 5 kali). Silakan minta kode OTP baru.';
+        }
+
+        $pending = strtolower(trim((string) $user->pending_personal_email));
+        $otpEmail = strtolower(trim((string) $otp->email));
+        if ($pending === '' || $pending !== $otpEmail) {
+            $otp->update(['used_at' => now()]);
+
+            return 'Sesi pengajuan email pribadi tidak cocok atau telah berubah. Silakan kirim ulang kode OTP.';
+        }
+
+        if (! Hash::check(trim($otpCode), $otp->code_hash)) {
+            $otp->increment('attempts');
+
+            return 'Kode OTP verifikasi email pribadi tidak sesuai. Periksa kotak masuk atau folder spam Anda.';
+        }
+
+        $alreadyClaimed = User::query()
+            ->where('personal_email', $otpEmail)
+            ->whereNotNull('personal_email_verified_at')
+            ->where('id', '!=', $user->id)
+            ->exists();
+
+        if ($alreadyClaimed) {
+            $otp->update(['used_at' => now()]);
+            $user->update(['pending_personal_email' => null]);
+
+            return 'Email pribadi ini baru saja diverifikasi pada akun lain. Gunakan alamat email pribadi yang berbeda.';
+        }
+
+        DB::transaction(function () use ($otp, $user, $otpEmail): void {
+            $otp->update(['used_at' => now()]);
+            $user->update([
+                'personal_email' => $otpEmail,
+                'personal_email_verified_at' => now(),
+                'pending_personal_email' => null,
+            ]);
+        });
+
+        $user->refresh();
+
+        AuditLogger::log(
+            'PERSONAL_EMAIL_VERIFIED',
+            "{$user->name} ({$user->identifier}) berhasil memverifikasi dan menautkan email pribadi {$otpEmail}.",
+            $user,
+            'User',
+            $user->id,
+            ['personal_email' => $otpEmail],
+            $request
+        );
+
+        UserNotification::query()->create([
+            'user_id' => $user->id,
+            'title' => 'Email Pribadi Terverifikasi & Aktif',
+            'body' => "Alamat email pribadi {$otpEmail} berhasil ditautkan. Mulai sekarang seluruh pengumuman kelas, nilai, tenggat tugas/kuis, presensi, dan OTP pemulihan sandi dikirim ke alamat ini.",
+            'category' => 'keamanan',
+            'action_url' => '/profile',
+        ]);
+
+        return null;
     }
 
     /**
@@ -177,7 +324,17 @@ class PasswordSecurityService
     ): void {
         $targetUser->update([
             'password' => Hash::make($newPassword),
+            'failed_login_attempts' => 0,
+            'locked_until' => null,
+            'must_change_password' => false,
+            'initial_password_expires_at' => null,
         ]);
+
+        if (config('session.driver') === 'database') {
+            DB::table(config('session.table', 'sessions'))
+                ->where('user_id', $targetUser->id)
+                ->delete();
+        }
 
         // Batalkan OTP lama yang belum dipakai agar bersih
         PasswordOtp::query()

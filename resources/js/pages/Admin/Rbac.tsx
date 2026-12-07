@@ -1,23 +1,22 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     Check,
     Copy,
-    KeyRound,
+    Layers,
     Lock,
     Minus,
+    Pencil,
     Plus,
     RefreshCw,
     RotateCcw,
     Save,
     Search,
-    ShieldCheck,
     Trash2,
-    Users,
 } from 'lucide-react';
 import AppShell from '@/layouts/AppShell';
 import PermissionMatrix, { type PermissionModuleGroup } from '@/components/PermissionMatrix';
-import { ConfirmDialog, PageHeader, SectionCard, Select, StatCard, StatusBadge, UserAvatar, cn, formatDateTimeId } from '@/components/ui';
+import { ConfirmDialog, PageHeader, Pagination, SectionCard, Select, StatusBadge, UserAvatar, cn, formatDateTimeId, useClientPagination } from '@/components/ui';
 
 interface RoleRow {
     id: number;
@@ -25,6 +24,7 @@ interface RoleRow {
     name: string;
     description: string | null;
     level: number;
+    level_name?: string;
     is_system: boolean;
     is_highest: boolean;
     users_count: number;
@@ -32,6 +32,18 @@ interface RoleRow {
     permissions: string[];
     perm_count: number;
     perm_ratio: number;
+    can_edit: boolean;
+    can_delete: boolean;
+}
+
+interface RoleLevelRow {
+    id: number;
+    level: number;
+    name: string;
+    description: string | null;
+    is_locked: boolean;
+    roles_count: number;
+    roles: Array<{ id: number; slug: string; name: string; is_system: boolean }>;
     can_edit: boolean;
     can_delete: boolean;
 }
@@ -59,6 +71,7 @@ interface RbacLogRow {
 
 interface Props {
     roles: RoleRow[];
+    levels?: RoleLevelRow[];
     modules: PermissionModuleGroup[];
     users: UserRow[];
     recentRbacLogs?: RbacLogRow[];
@@ -66,6 +79,7 @@ interface Props {
         total_roles: number;
         preset_roles: number;
         custom_roles: number;
+        total_levels?: number;
         total_permissions: number;
     };
     currentUser: {
@@ -79,6 +93,7 @@ interface Props {
 
 export default function RbacAdmin({
     roles,
+    levels = [],
     modules,
     users,
     recentRbacLogs = [],
@@ -87,10 +102,14 @@ export default function RbacAdmin({
 }: Props) {
     const defaultRole = roles.find((r) => r.can_edit) ?? roles[0] ?? null;
 
-    const [tab, setTab] = useState<'roles' | 'compare' | 'assign'>('roles');
+    const [tab, setTab] = useState<'roles' | 'levels' | 'compare' | 'assign'>('roles');
     const [mode, setMode] = useState<'edit' | 'create'>(defaultRole ? 'edit' : 'create');
     const [selectedRoleId, setSelectedRoleId] = useState<number>(defaultRole?.id ?? 0);
     const [deleteTarget, setDeleteTarget] = useState<RoleRow | null>(null);
+    const [pendingRoleSwitch, setPendingRoleSwitch] = useState<RoleRow | null>(null);
+    const [syncingRbac, setSyncingRbac] = useState(false);
+    const [editingLevelId, setEditingLevelId] = useState<number | null>(null);
+    const [deleteLevelTarget, setDeleteLevelTarget] = useState<RoleLevelRow | null>(null);
     const [userSearch, setUserSearch] = useState('');
     const [userRoleFilter, setUserRoleFilter] = useState<string>('all');
     const [compareModuleFilter, setCompareModuleFilter] = useState<string>('all');
@@ -98,6 +117,54 @@ export default function RbacAdmin({
     const [compareDiffOnly, setCompareDiffOnly] = useState(false);
 
     const activeRole = roles.find((r) => r.id === selectedRoleId) ?? defaultRole;
+
+    const nextAvailableLevel = useMemo(() => {
+        const used = new Set(levels.map((l) => l.level));
+        for (let n = Math.max(currentUser.role_level + 1, 2); n <= 99; n++) {
+            if (!used.has(n)) return n;
+        }
+        return 10;
+    }, [levels, currentUser.role_level]);
+
+    const levelCreateForm = useForm({
+        level: nextAvailableLevel,
+        name: '',
+        description: '',
+    });
+
+    const levelEditForm = useForm({
+        level: 2,
+        name: '',
+        description: '',
+    });
+
+    const startEditLevel = (lvl: RoleLevelRow) => {
+        setEditingLevelId(lvl.id);
+        levelEditForm.clearErrors();
+        levelEditForm.setData({
+            level: lvl.level,
+            name: lvl.name,
+            description: lvl.description ?? '',
+        });
+    };
+
+    const handleCreateLevel = (e: React.FormEvent) => {
+        e.preventDefault();
+        levelCreateForm.post('/admin/rbac/levels', {
+            preserveScroll: true,
+            onSuccess: () => {
+                levelCreateForm.reset('name', 'description');
+            },
+        });
+    };
+
+    const handleUpdateLevel = (e: React.FormEvent, lvlId: number) => {
+        e.preventDefault();
+        levelEditForm.post(`/admin/rbac/levels/${lvlId}`, {
+            preserveScroll: true,
+            onSuccess: () => setEditingLevelId(null),
+        });
+    };
 
     const form = useForm({
         name: activeRole?.name ?? '',
@@ -107,7 +174,7 @@ export default function RbacAdmin({
         permissions: activeRole?.permissions ?? (['dashboard.view', 'classes.view'] as string[]),
     });
 
-    const selectRole = (r: RoleRow) => {
+    const applySelectRole = (r: RoleRow) => {
         setMode('edit');
         setSelectedRoleId(r.id);
         form.clearErrors();
@@ -118,6 +185,15 @@ export default function RbacAdmin({
             level: r.level,
             permissions: r.permissions,
         });
+    };
+
+    const selectRole = (r: RoleRow) => {
+        if (r.id === selectedRoleId && mode === 'edit') return;
+        if (permDiff.isDirty) {
+            setPendingRoleSwitch(r);
+            return;
+        }
+        applySelectRole(r);
     };
 
     const openCreate = (cloneFrom?: RoleRow) => {
@@ -148,7 +224,7 @@ export default function RbacAdmin({
         }
     };
 
-    const isMatrixReadOnly = mode === 'edit' && (!activeRole?.can_edit || activeRole?.is_highest);
+    const isMatrixReadOnly = !currentUser.can_manage || (mode === 'edit' && (!activeRole?.can_edit || activeRole?.is_highest));
 
     // Compute live diff & effective domain summary
     const permDiff = useMemo(() => {
@@ -186,8 +262,11 @@ export default function RbacAdmin({
             .filter((d) => d.active > 0);
     }, [modules, form.data.permissions]);
 
+    const deferredUserSearch = useDeferredValue(userSearch);
+    const deferredCompareSearch = useDeferredValue(compareSearch);
+
     const filteredUsers = useMemo(() => {
-        const q = userSearch.trim().toLowerCase();
+        const q = deferredUserSearch.trim().toLowerCase();
         return users.filter((u) => {
             if (userRoleFilter !== 'all' && String(u.role_id ?? '') !== userRoleFilter) return false;
             if (!q) return true;
@@ -198,10 +277,20 @@ export default function RbacAdmin({
                 (u.prodi ?? '').toLowerCase().includes(q)
             );
         });
-    }, [users, userSearch, userRoleFilter]);
+    }, [users, deferredUserSearch, userRoleFilter]);
+
+    const {
+        page: userPage,
+        setPage: setUserPage,
+        pageSize: userPageSize,
+        setPageSize: setUserPageSize,
+        totalItems: userTotalItems,
+        totalPages: userTotalPages,
+        pagedItems: pagedUsers,
+    } = useClientPagination(filteredUsers, 12);
 
     const visibleCompareModules = useMemo(() => {
-        const q = compareSearch.trim().toLowerCase();
+        const q = deferredCompareSearch.trim().toLowerCase();
         return modules
             .filter((m) => (compareModuleFilter === 'all' ? true : m.module === compareModuleFilter))
             .map((m) => {
@@ -220,7 +309,7 @@ export default function RbacAdmin({
                 return { ...m, actions: acts };
             })
             .filter((m) => m.actions.length > 0);
-    }, [modules, compareModuleFilter, compareSearch, compareDiffOnly, roles]);
+    }, [modules, compareModuleFilter, deferredCompareSearch, compareDiffOnly, roles]);
 
     return (
         <AppShell>
@@ -230,18 +319,28 @@ export default function RbacAdmin({
                 <PageHeader
                     breadcrumbs={[
                         { label: 'Beranda', href: '/dashboard' },
-                        { label: 'Manajemen RBAC Dinamis' },
+                        { label: 'Manajemen RBAC' },
                     ]}
-                    eyebrow="Otoritas Admin Sistem · Arsitektur Matriks Hak Akses"
-                    title="Manajemen Role & Matriks Hak Akses (RBAC)"
-                    description="Kelola peran bawaan maupun kustom dengan pemetaan izin berbasis domain serta perlindungan anti-eskalasi wewenang."
+                    title="Manajemen Role & Hak Akses"
+                    description="Atur hierarki level peran, matriks izin per modul, perbandingan hak akses, serta penugasan peran pengguna."
                     actions={
                         currentUser.can_manage && (
                             <div className="flex flex-wrap items-center gap-2">
                                 <button
                                     type="button"
-                                    onClick={() => router.post('/admin/rbac/sync', {}, { preserveScroll: true })}
-                                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text)] hover:border-[var(--accent)]"
+                                    disabled={syncingRbac}
+                                    onClick={() =>
+                                        router.post(
+                                            '/admin/rbac/sync',
+                                            {},
+                                            {
+                                                preserveScroll: true,
+                                                onStart: () => setSyncingRbac(true),
+                                                onFinish: () => setSyncingRbac(false),
+                                            },
+                                        )
+                                    }
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-60"
                                 >
                                     <RefreshCw className="h-3.5 w-3.5" />
                                     Sinkronkan Katalog
@@ -262,40 +361,11 @@ export default function RbacAdmin({
                     }
                 />
 
-                {/* Stats Grid */}
-                <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4">
-                    <StatCard
-                        label="Total Peran Terdaftar"
-                        value={stats.total_roles}
-                        sub={`${stats.preset_roles} Bawaan SRS · ${stats.custom_roles} Kustom`}
-                        icon={ShieldCheck}
-                        tone="info"
-                    />
-                    <StatCard
-                        label="Katalog Hak Akses"
-                        value={stats.total_permissions}
-                        sub={`Lintas ${modules.length} domain modul`}
-                        icon={KeyRound}
-                    />
-                    <StatCard
-                        label="Akun Civitas Terpetakan"
-                        value={users.length}
-                        sub="Terikat pada role dinamis"
-                        icon={Users}
-                        tone="success"
-                    />
-                    <StatCard
-                        label="Level Otoritas Anda"
-                        value={`Level ${currentUser.role_level}`}
-                        sub="Hierarki teratas = Level 1"
-                        icon={Lock}
-                    />
-                </div>
-
                 {/* Workspace Tabs */}
                 <div className="flex gap-1 overflow-x-auto border-b border-[var(--border)] pb-px">
                     {[
                         { id: 'roles' as const, label: `Daftar Peran & Editor (${roles.length})` },
+                        { id: 'levels' as const, label: `Level Hierarki (${levels.length})` },
                         { id: 'compare' as const, label: 'Matriks Perbandingan Peran' },
                         { id: 'assign' as const, label: `Penetapan Peran Pengguna (${users.length})` },
                     ].map((t) => (
@@ -306,7 +376,7 @@ export default function RbacAdmin({
                             className={cn(
                                 'shrink-0 border-b-2 px-4 py-2.5 text-xs font-medium transition-colors',
                                 tab === t.id
-                                    ? 'border-[var(--accent)] font-semibold text-[var(--accent)]'
+                                    ? 'border-[var(--accent)] font-semibold text-[var(--accent-fg)]'
                                     : 'border-transparent text-[var(--text-2)] hover:text-[var(--text)]',
                             )}
                         >
@@ -321,6 +391,7 @@ export default function RbacAdmin({
                         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start [&>*]:min-w-0">
                             {/* Left Slim Sticky Navigation List */}
                             <div className="space-y-4 lg:sticky lg:top-20 lg:col-span-4">
+                                {/* Slim Role Selector */}
                                 <SectionCard
                                     title="Pilih Peran Kampus"
                                     subtitle="Klik peran untuk mengedit hak aksesnya"
@@ -378,7 +449,7 @@ export default function RbacAdmin({
                                                             {!r.is_system && (
                                                                 <>
                                                                     <span>·</span>
-                                                                    <span className="font-medium text-[var(--accent)]">Kustom</span>
+                                                                    <span className="font-medium text-[var(--accent-fg)]">Kustom</span>
                                                                 </>
                                                             )}
                                                         </div>
@@ -393,7 +464,7 @@ export default function RbacAdmin({
                                                                 type="button"
                                                                 onClick={() => openCreate(r)}
                                                                 title={`Duplikat ${r.name} sebagai template peran baru`}
-                                                                className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-3)] hover:bg-[var(--surface)] hover:text-[var(--accent)]"
+                                                                className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-3)] hover:bg-[var(--surface)] hover:text-[var(--accent-fg)]"
                                                             >
                                                                 <Copy className="h-3.5 w-3.5" />
                                                             </button>
@@ -414,31 +485,6 @@ export default function RbacAdmin({
                                         })}
                                     </div>
                                 </SectionCard>
-
-                                {/* Effective Permissions Summary Inspector */}
-                                <SectionCard
-                                    title="Ringkasan Akses Efektif"
-                                    subtitle={`${effectiveDomains.length} dari ${modules.length} domain aktif (${form.data.permissions.length} izin)`}
-                                    bodyClassName="p-3.5"
-                                >
-                                    {effectiveDomains.length === 0 ? (
-                                        <p className="text-xs text-[var(--text-3)]">Belum ada hak akses yang dipilih.</p>
-                                    ) : (
-                                        <div className="flex flex-wrap gap-1.5">
-                                            {effectiveDomains.map((d) => (
-                                                <span
-                                                    key={d.module}
-                                                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[11px] text-[var(--text-2)]"
-                                                >
-                                                    <span className="truncate font-medium text-[var(--text)]">{d.module}</span>
-                                                    <span className="font-mono text-[10px] text-[var(--accent)]">
-                                                        {d.active}/{d.total}
-                                                    </span>
-                                                </span>
-                                            ))}
-                                        </div>
-                                    )}
-                                </SectionCard>
                             </div>
 
                             {/* Right Expansive Editor & Grouped Domain Matrix */}
@@ -447,47 +493,30 @@ export default function RbacAdmin({
                                     title={
                                         mode === 'create'
                                             ? 'Buat Peran Kustom Baru'
-                                            : `Matriks Peran — ${activeRole?.name ?? ''}`
+                                            : `Matriks Peran - ${activeRole?.name ?? ''}`
                                     }
                                     subtitle={
-                                        isMatrixReadOnly
-                                            ? 'Peran otoritas tertinggi (Admin Sistem) terkunci permanen dengan seluruh hak akses untuk mencegah lockout.'
-                                            : 'Kelompokkan hak akses per domain modul; menyalakan aksi otomatis mengaktifkan izin lihat (.view).'
+                                        !currentUser.can_manage
+                                            ? 'Mode baca saja: Anda memiliki izin melihat matriks RBAC tanpa hak modifikasi.'
+                                            : activeRole?.is_highest
+                                              ? 'Peran otoritas tertinggi (Admin Sistem) terkunci permanen dengan seluruh hak akses.'
+                                              : isMatrixReadOnly
+                                                ? 'Terkunci oleh aturan anti-eskalasi karena level peran setara atau lebih tinggi dari Anda.'
+                                                : `${effectiveDomains.length} dari ${modules.length} modul aktif · ${form.data.permissions.length} izin dipilih`
                                     }
                                     action={
                                         <div className="flex flex-wrap items-center gap-2">
                                             {mode === 'edit' && activeRole && (
-                                                <>
-                                                    <StatusBadge
-                                                        status={activeRole.is_system ? 'info' : 'siap_dikerjakan'}
-                                                        labelOverride={
-                                                            activeRole.is_highest
-                                                                ? 'Otoritas Penuh'
-                                                                : activeRole.is_system
-                                                                  ? 'Bawaan Sistem'
-                                                                  : 'Peran Kustom'
-                                                        }
-                                                    />
-                                                    {currentUser.can_manage && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => openCreate(activeRole)}
-                                                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--text-2)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
-                                                        >
-                                                            <Copy className="h-3.5 w-3.5" />
-                                                            Duplikat
-                                                        </button>
-                                                    )}
-                                                </>
-                                            )}
-                                            {mode === 'create' && activeRole && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => selectRole(activeRole)}
-                                                    className="h-8 rounded-lg border border-[var(--border)] px-3 text-xs font-medium text-[var(--text-2)] hover:text-[var(--text)]"
-                                                >
-                                                    Kembali ke Editor
-                                                </button>
+                                                <StatusBadge
+                                                    status={activeRole.is_system ? 'info' : 'siap_dikerjakan'}
+                                                    labelOverride={
+                                                        activeRole.is_highest
+                                                            ? 'Otoritas Penuh'
+                                                            : activeRole.is_system
+                                                              ? 'Bawaan Sistem'
+                                                              : 'Peran Kustom'
+                                                    }
+                                                />
                                             )}
                                         </div>
                                     }
@@ -511,21 +540,59 @@ export default function RbacAdmin({
                                             </div>
 
                                             <div className="sm:col-span-3">
-                                                <label
-                                                    className="mb-1 block truncate text-xs font-medium text-[var(--text)]"
-                                                    title="Level Hierarki (1 = Tertinggi)"
-                                                >
-                                                    Level Hierarki
-                                                </label>
-                                                <input
-                                                    type="number"
-                                                    min={2}
-                                                    max={99}
-                                                    disabled={isMatrixReadOnly || (mode === 'edit' && activeRole?.is_system)}
-                                                    value={form.data.level}
-                                                    onChange={(e) => form.setData('level', Number(e.target.value))}
-                                                    className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-xs disabled:opacity-65"
-                                                />
+                                                <div className="mb-1 flex items-center justify-between gap-1">
+                                                    <label
+                                                        className="truncate text-xs font-medium text-[var(--text)]"
+                                                        title="Level Hierarki (1 = Tertinggi)"
+                                                    >
+                                                        Level Hierarki
+                                                    </label>
+                                                    {currentUser.can_manage && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setTab('levels')}
+                                                            className="shrink-0 text-[10.5px] font-semibold text-[var(--accent-fg)] hover:underline"
+                                                        >
+                                                            Kelola Level →
+                                                        </button>
+                                                    )}
+                                                </div>
+                                                {levels.length > 0 && !(mode === 'edit' && activeRole?.is_highest) ? (
+                                                    <Select
+                                                        value={String(form.data.level)}
+                                                        disabled={isMatrixReadOnly}
+                                                        onChange={(e) => form.setData('level', Number(e.target.value))}
+                                                        className="h-9 text-xs"
+                                                        aria-label="Level Hierarki"
+                                                    >
+                                                        {levels
+                                                            .filter((lvl) => lvl.level > 1)
+                                                            .map((lvl) => (
+                                                                <option
+                                                                    key={lvl.id}
+                                                                    value={String(lvl.level)}
+                                                                    disabled={currentUser.role_level !== 1 && lvl.level <= currentUser.role_level}
+                                                                >
+                                                                    L{lvl.level} - {lvl.name}
+                                                                </option>
+                                                            ))}
+                                                        {!levels.some((lvl) => lvl.level === form.data.level) && (
+                                                            <option value={String(form.data.level)}>
+                                                                L{form.data.level} - Level Kustom
+                                                            </option>
+                                                        )}
+                                                    </Select>
+                                                ) : (
+                                                    <input
+                                                        type="number"
+                                                        min={1}
+                                                        max={99}
+                                                        disabled={isMatrixReadOnly}
+                                                        value={form.data.level}
+                                                        onChange={(e) => form.setData('level', Number(e.target.value))}
+                                                        className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-xs disabled:opacity-65"
+                                                    />
+                                                )}
                                                 {form.errors.level && <p className="mt-1 text-xs text-[var(--danger)]">{form.errors.level}</p>}
                                             </div>
 
@@ -572,7 +639,7 @@ export default function RbacAdmin({
                                                         </span>
                                                     ) : permDiff.isDirty ? (
                                                         <>
-                                                            <span className="font-semibold text-[var(--accent)]">Ada perubahan belum disimpan</span>
+                                                            <span className="font-semibold text-[var(--accent-fg)]">Ada perubahan belum disimpan</span>
                                                             {permDiff.added > 0 && (
                                                                 <span className="rounded bg-[var(--success-soft)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--success)]">
                                                                     +{permDiff.added} ditambah
@@ -586,7 +653,7 @@ export default function RbacAdmin({
                                                         </>
                                                     ) : (
                                                         <span className="text-[var(--text-3)]">
-                                                            Seluruh perubahan tersinkron · {form.data.permissions.length} izin aktif
+                                                            {form.data.permissions.length} izin aktif
                                                         </span>
                                                     )}
                                                 </div>
@@ -634,7 +701,7 @@ export default function RbacAdmin({
                                 action={
                                     <Link
                                         href="/admin/audit-logs"
-                                        className="text-xs font-medium text-[var(--accent)] hover:underline"
+                                        className="text-xs font-medium text-[var(--accent-fg)] hover:underline"
                                     >
                                         Lihat Semua di Audit Log →
                                     </Link>
@@ -647,7 +714,7 @@ export default function RbacAdmin({
                                             className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-xs"
                                         >
                                             <div className="flex items-center justify-between gap-2">
-                                                <span className="rounded bg-[var(--surface-2)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
+                                                <span className="rounded bg-[var(--surface-2)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-fg)]">
                                                     {log.action}
                                                 </span>
                                                 <span className="font-mono text-[10.5px] text-[var(--text-3)]">
@@ -665,21 +732,21 @@ export default function RbacAdmin({
                     </div>
                 )}
 
-                {/* TAB 2: SIDE-BY-SIDE ROLE COMPARISON MATRIX */}
+                {/* TAB 3: SIDE-BY-SIDE ROLE COMPARISON MATRIX */}
                 {tab === 'compare' && (
                     <SectionCard
                         title="Matriks Perbandingan Hak Akses Lintas Peran"
-                        subtitle="Audit berdampingan seluruh izin modul untuk memastikan pemisahan tugas (Separation of Duties)"
+                        subtitle="Audit berdampingan seluruh izin modul antar peran"
                         action={
-                            <div className="flex flex-wrap items-center gap-2">
-                                <div className="relative">
+                            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                                <div className="relative min-w-0 flex-1 sm:flex-none">
                                     <Search className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-[var(--text-3)]" />
                                     <input
                                         type="search"
                                         value={compareSearch}
                                         onChange={(e) => setCompareSearch(e.target.value)}
                                         placeholder="Cari hak akses..."
-                                        className="h-9 w-44 rounded-lg border border-[var(--border)] bg-[var(--bg)] pr-2.5 pl-8 text-xs focus:border-[var(--accent)] focus:outline-none"
+                                        className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] pr-2.5 pl-8 text-xs focus:border-[var(--accent)] focus:outline-none sm:w-44"
                                     />
                                 </div>
                                 <button
@@ -688,7 +755,7 @@ export default function RbacAdmin({
                                     className={cn(
                                         'h-9 rounded-lg border px-3 text-xs font-medium transition-colors',
                                         compareDiffOnly
-                                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-fg)]'
                                             : 'border-[var(--border)] bg-[var(--bg)] text-[var(--text-2)] hover:text-[var(--text)]',
                                     )}
                                 >
@@ -697,7 +764,7 @@ export default function RbacAdmin({
                                 <Select
                                     value={compareModuleFilter}
                                     onChange={(e) => setCompareModuleFilter(e.target.value)}
-                                    className="h-9 min-w-[200px]"
+                                    className="h-9 w-full sm:w-auto sm:min-w-[200px]"
                                 >
                                     <option value="all">Semua Modul ({modules.length})</option>
                                     {modules.map((m) => (
@@ -737,7 +804,7 @@ export default function RbacAdmin({
                                                 <tr className="bg-[var(--surface-2)]/60">
                                                     <td
                                                         colSpan={roles.length + 1}
-                                                        className="px-3 py-1.5 font-mono text-[11px] font-semibold text-[var(--accent)]"
+                                                        className="px-3 py-1.5 font-mono text-[11px] font-semibold text-[var(--accent-fg)]"
                                                     >
                                                         {mod.module}
                                                     </td>
@@ -753,13 +820,9 @@ export default function RbacAdmin({
                                                             return (
                                                                 <td key={`cell-${r.id}-${act.name}`} className="px-2 py-2 text-center">
                                                                     {hasPerm ? (
-                                                                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--success-soft)] text-[var(--success)]">
-                                                                            <Check className="h-3.5 w-3.5" />
-                                                                        </span>
+                                                                        <Check className="mx-auto h-4 w-4 text-[var(--success)]" />
                                                                     ) : (
-                                                                        <span className="inline-flex h-6 w-6 items-center justify-center text-[var(--text-3)]/40">
-                                                                            <Minus className="h-3.5 w-3.5" />
-                                                                        </span>
+                                                                        <Minus className="mx-auto h-3.5 w-3.5 text-[var(--text-3)]/40" />
                                                                     )}
                                                                 </td>
                                                             );
@@ -785,13 +848,22 @@ export default function RbacAdmin({
                                 <input
                                     type="search"
                                     value={userSearch}
-                                    onChange={(e) => setUserSearch(e.target.value)}
+                                    onChange={(e) => {
+                                        setUserSearch(e.target.value);
+                                        setUserPage(1);
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') e.preventDefault();
+                                    }}
                                     placeholder="Cari NIM / NIDN / nama..."
                                     className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-xs sm:w-52"
                                 />
                                 <Select
                                     value={userRoleFilter}
-                                    onChange={(e) => setUserRoleFilter(e.target.value)}
+                                    onChange={(e) => {
+                                        setUserRoleFilter(e.target.value);
+                                        setUserPage(1);
+                                    }}
                                     className="h-9 w-full sm:w-48"
                                 >
                                     <option value="all">Semua Peran ({users.length})</option>
@@ -806,13 +878,13 @@ export default function RbacAdmin({
                     >
                         {/* Mobile User Role Cards */}
                         <div className="space-y-3 md:hidden">
-                            {filteredUsers.map((u) => (
+                            {pagedUsers.map((u) => (
                                 <div key={u.id} className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
                                     <div className="flex items-start justify-between gap-2">
                                         <div className="flex min-w-0 items-center gap-2.5">
                                             <UserAvatar name={u.name} avatarUrl={u.avatar_url} size="sm" />
                                             <div className="min-w-0">
-                                                <div className="font-mono text-xs font-semibold text-[var(--accent)]">{u.identifier}</div>
+                                                <div className="font-mono text-xs font-semibold text-[var(--accent-fg)]">{u.identifier}</div>
                                                 <div className="truncate text-sm font-semibold text-[var(--text)]">{u.name}</div>
                                                 <div className="truncate text-[11px] text-[var(--text-3)]">{u.prodi ?? u.email}</div>
                                             </div>
@@ -865,9 +937,9 @@ export default function RbacAdmin({
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-[var(--border)]">
-                                    {filteredUsers.map((u) => (
+                                    {pagedUsers.map((u) => (
                                         <tr key={u.id}>
-                                            <td className="py-2.5 pr-3 font-mono font-semibold text-[var(--accent)]">
+                                            <td className="py-2.5 pr-3 font-mono font-semibold text-[var(--accent-fg)]">
                                                 {u.identifier}
                                             </td>
                                             <td className="py-2.5 pr-3">
@@ -898,7 +970,7 @@ export default function RbacAdmin({
                                                                 { preserveScroll: true },
                                                             );
                                                         }}
-                                                        className="h-9 min-w-[180px]"
+                                                        className="h-9 w-full sm:w-auto sm:min-w-[180px]"
                                                     >
                                                         {roles.map((r) => (
                                                             <option
@@ -919,6 +991,252 @@ export default function RbacAdmin({
                         </div>
                     </SectionCard>
                 )}
+                {/* TAB 4 / HIERARCHY LEVELS CRUD */}
+                {tab === 'levels' && (
+                    <div className="space-y-5">
+                        {currentUser.can_manage && (
+                            <SectionCard
+                                title="Tambah Level Hierarki Baru"
+                                subtitle="Buat tingkatan otoritas baru (L2-L99). Angka lebih kecil berarti otoritas lebih tinggi (L1 terkunci untuk Admin Sistem)."
+                            >
+                                <form onSubmit={handleCreateLevel} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-12">
+                                    <div className="sm:col-span-2">
+                                        <label className="mb-1 block text-xs font-medium text-[var(--text-2)]">
+                                            Nomor Level (2-99)
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min={Math.max(2, currentUser.role_level === 1 ? 2 : currentUser.role_level + 1)}
+                                            max={99}
+                                            required
+                                            value={levelCreateForm.data.level}
+                                            onChange={(e) => levelCreateForm.setData('level', Number(e.target.value))}
+                                            className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-xs"
+                                        />
+                                        {levelCreateForm.errors.level && (
+                                            <p className="mt-1 text-[11px] text-[var(--danger)]">{levelCreateForm.errors.level}</p>
+                                        )}
+                                    </div>
+
+                                    <div className="sm:col-span-4">
+                                        <label className="mb-1 block text-xs font-medium text-[var(--text-2)]">
+                                            Nama Tingkatan
+                                        </label>
+                                        <input
+                                            type="text"
+                                            required
+                                            placeholder="Mis. Asisten Laboratorium / Staf TU"
+                                            value={levelCreateForm.data.name}
+                                            onChange={(e) => levelCreateForm.setData('name', e.target.value)}
+                                            className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-xs"
+                                        />
+                                        {levelCreateForm.errors.name && (
+                                            <p className="mt-1 text-[11px] text-[var(--danger)]">{levelCreateForm.errors.name}</p>
+                                        )}
+                                    </div>
+
+                                    <div className="sm:col-span-4">
+                                        <label className="mb-1 block text-xs font-medium text-[var(--text-2)]">
+                                            Keterangan Wewenang
+                                        </label>
+                                        <input
+                                            type="text"
+                                            placeholder="Deskripsi singkat ruang lingkup level ini..."
+                                            value={levelCreateForm.data.description}
+                                            onChange={(e) => levelCreateForm.setData('description', e.target.value)}
+                                            className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 text-xs"
+                                        />
+                                    </div>
+
+                                    <div className="sm:col-span-2">
+                                        <button
+                                            type="submit"
+                                            disabled={levelCreateForm.processing}
+                                            className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-60"
+                                        >
+                                            <Plus className="h-3.5 w-3.5" />
+                                            Tambah Level
+                                        </button>
+                                    </div>
+                                </form>
+                            </SectionCard>
+                        )}
+
+                        <SectionCard
+                            title={`Daftar Level Hierarki (${levels.length})`}
+                            subtitle="Klik Ubah untuk mengganti nomor level (L2+), nama tingkatan, atau keterangan. Perubahan nomor level otomatis memperbarui peran di dalamnya."
+                        >
+                            <div className="space-y-2.5">
+                                {levels.map((lvl) => {
+                                    const isEditing = editingLevelId === lvl.id;
+                                    return (
+                                        <div
+                                            key={lvl.id}
+                                            className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 transition-colors"
+                                        >
+                                            {isEditing ? (
+                                                <form
+                                                    onSubmit={(e) => handleUpdateLevel(e, lvl.id)}
+                                                    className="grid grid-cols-1 items-end gap-3 sm:grid-cols-12"
+                                                >
+                                                    <div className="sm:col-span-2">
+                                                        <label className="mb-1 block text-xs font-medium text-[var(--text-2)]">
+                                                            Nomor Level
+                                                        </label>
+                                                        <input
+                                                            type="number"
+                                                            min={lvl.is_locked ? 1 : 2}
+                                                            max={99}
+                                                            disabled={lvl.is_locked}
+                                                            required
+                                                            value={levelEditForm.data.level}
+                                                            onChange={(e) => levelEditForm.setData('level', Number(e.target.value))}
+                                                            className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-xs disabled:opacity-60"
+                                                        />
+                                                        {levelEditForm.errors.level && (
+                                                            <p className="mt-1 text-[11px] text-[var(--danger)]">{levelEditForm.errors.level}</p>
+                                                        )}
+                                                    </div>
+
+                                                    <div className="sm:col-span-4">
+                                                        <label className="mb-1 block text-xs font-medium text-[var(--text-2)]">
+                                                            Nama Tingkatan
+                                                        </label>
+                                                        <input
+                                                            type="text"
+                                                            required
+                                                            value={levelEditForm.data.name}
+                                                            onChange={(e) => levelEditForm.setData('name', e.target.value)}
+                                                            className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs"
+                                                        />
+                                                    </div>
+
+                                                    <div className="sm:col-span-4">
+                                                        <label className="mb-1 block text-xs font-medium text-[var(--text-2)]">
+                                                            Keterangan Wewenang
+                                                        </label>
+                                                        <input
+                                                            type="text"
+                                                            value={levelEditForm.data.description}
+                                                            onChange={(e) => levelEditForm.setData('description', e.target.value)}
+                                                            className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs"
+                                                        />
+                                                    </div>
+
+                                                    <div className="flex items-center gap-1.5 sm:col-span-2">
+                                                        <button
+                                                            type="submit"
+                                                            disabled={levelEditForm.processing}
+                                                            className="inline-flex h-9 flex-1 items-center justify-center gap-1 rounded-lg bg-[var(--accent)] px-3 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+                                                        >
+                                                            <Save className="h-3.5 w-3.5" />
+                                                            Simpan
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setEditingLevelId(null)}
+                                                            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--text-2)] hover:text-[var(--text)]"
+                                                        >
+                                                            Batal
+                                                        </button>
+                                                    </div>
+                                                </form>
+                                            ) : (
+                                                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <span
+                                                                className={cn(
+                                                                    'inline-flex h-6 items-center gap-1 rounded-md px-2 font-mono text-xs font-bold',
+                                                                    lvl.is_locked
+                                                                        ? 'bg-[var(--accent)] text-white'
+                                                                        : 'bg-[var(--accent-soft)] text-[var(--accent-fg)]',
+                                                                )}
+                                                            >
+                                                                <Layers className="h-3 w-3" />
+                                                                L{lvl.level}
+                                                            </span>
+                                                            <span className="text-sm font-bold text-[var(--text)]">{lvl.name}</span>
+                                                            {lvl.is_locked && (
+                                                                <span className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-3)]">
+                                                                    <Lock className="h-3 w-3" />
+                                                                    Nomor Level Terkunci
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {lvl.description && (
+                                                            <p className="mt-1 text-xs text-[var(--text-2)]">{lvl.description}</p>
+                                                        )}
+                                                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                                            <span className="text-[11px] font-medium text-[var(--text-3)]">
+                                                                Peran di level ini ({lvl.roles_count}):
+                                                            </span>
+                                                            {lvl.roles.length === 0 ? (
+                                                                <span className="text-[11px] italic text-[var(--text-3)]">
+                                                                    Belum ada peran
+                                                                </span>
+                                                            ) : (
+                                                                lvl.roles.map((r) => {
+                                                                    const fullRole = roles.find((item) => item.id === r.id);
+                                                                    return (
+                                                                        <button
+                                                                            key={r.id}
+                                                                            type="button"
+                                                                            onClick={() => {
+                                                                                if (fullRole) {
+                                                                                    selectRole(fullRole);
+                                                                                    setTab('roles');
+                                                                                }
+                                                                            }}
+                                                                            className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent-fg)]"
+                                                                        >
+                                                                            {r.name}
+                                                                        </button>
+                                                                    );
+                                                                })
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    {currentUser.can_manage && (
+                                                        <div className="flex shrink-0 items-center gap-1.5">
+                                                            {lvl.can_edit && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => startEditLevel(lvl)}
+                                                                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--text-2)] hover:border-[var(--accent)] hover:text-[var(--accent-fg)]"
+                                                                >
+                                                                    <Pencil className="h-3.5 w-3.5" />
+                                                                    Ubah
+                                                                </button>
+                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                disabled={!lvl.can_delete}
+                                                                onClick={() => setDeleteLevelTarget(lvl)}
+                                                                title={
+                                                                    lvl.is_locked
+                                                                        ? 'Level L1 terkunci'
+                                                                        : lvl.roles_count > 0
+                                                                          ? `Masih digunakan oleh ${lvl.roles_count} peran`
+                                                                          : `Hapus Level L${lvl.level}`
+                                                                }
+                                                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)] disabled:cursor-not-allowed disabled:opacity-40"
+                                                            >
+                                                                <Trash2 className="h-3.5 w-3.5" />
+                                                                Hapus
+                                                            </button>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </SectionCard>
+                    </div>
+                )}
             </div>
 
             <ConfirmDialog
@@ -934,8 +1252,39 @@ export default function RbacAdmin({
                         preserveScroll: true,
                         onSuccess: () => {
                             setDeleteTarget(null);
-                            if (defaultRole) selectRole(defaultRole);
+                            if (defaultRole) applySelectRole(defaultRole);
                         },
+                    });
+                }}
+            />
+
+            <ConfirmDialog
+                open={Boolean(pendingRoleSwitch)}
+                danger
+                title="Pindah Peran Tanpa Menyimpan?"
+                description={`Perubahan izin atau detail pada peran saat ini belum disimpan. Yakin ingin beralih ke "${pendingRoleSwitch?.name ?? ''}" dan membuang perubahan?`}
+                confirmLabel="Ya, Buang & Pindah"
+                onCancel={() => setPendingRoleSwitch(null)}
+                onConfirm={() => {
+                    if (!pendingRoleSwitch) return;
+                    const target = pendingRoleSwitch;
+                    setPendingRoleSwitch(null);
+                    applySelectRole(target);
+                }}
+            />
+
+            <ConfirmDialog
+                open={Boolean(deleteLevelTarget)}
+                danger
+                title="Hapus Level Hierarki?"
+                description={`Level L${deleteLevelTarget?.level ?? ''} (${deleteLevelTarget?.name ?? ''}) akan dihapus dari katalog hierarki RBAC.`}
+                confirmLabel="Hapus Level"
+                onCancel={() => setDeleteLevelTarget(null)}
+                onConfirm={() => {
+                    if (!deleteLevelTarget) return;
+                    router.delete(`/admin/rbac/levels/${deleteLevelTarget.id}`, {
+                        preserveScroll: true,
+                        onSuccess: () => setDeleteLevelTarget(null),
                     });
                 }}
             />

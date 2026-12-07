@@ -24,4 +24,14 @@ class Program extends Model
     {
         return $this->hasMany(Course::class);
     }
+
+    public function learningOutcomes(): HasMany
+    {
+        return $this->hasMany(ProgramLo::class)->orderBy('code');
+    }
+
+    public function los(): HasMany
+    {
+        return $this->learningOutcomes();
+    }
 }

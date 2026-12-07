@@ -134,15 +134,15 @@ export default function PermissionMatrix({
         <div className={cn('overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]', className)}>
             {/* Toolbar: Search + Quick Status Filter + Bulk Controls */}
             <div className="flex flex-col gap-2.5 border-b border-[var(--border)] bg-[var(--surface-2)]/45 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative">
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                    <div className="relative min-w-0 flex-1 sm:flex-none">
                         <Search className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-[var(--text-3)]" />
                         <input
                             type="search"
                             value={permSearch}
                             onChange={(e) => setPermSearch(e.target.value)}
-                            placeholder="Cari izin, kode, atau modul..."
-                            className="h-8 w-48 rounded-lg border border-[var(--border)] bg-[var(--surface)] pr-2.5 pl-8 text-xs focus:border-[var(--accent)] focus:outline-none sm:w-56"
+                            placeholder="Cari izin atau modul..."
+                            className="h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] pr-2.5 pl-8 text-xs focus:border-[var(--accent)] focus:outline-none sm:w-56"
                         />
                     </div>
 
@@ -150,8 +150,8 @@ export default function PermissionMatrix({
                         {(
                             [
                                 ['all', 'Semua'],
-                                ['enabled', `Aktif (${selected.length})`],
-                                ['disabled', `Nonaktif (${Math.max(0, allPermissionNames.length - selected.length)})`],
+                                ['enabled', `Aktif (${allPermissionNames.filter((n) => selectedSet.has(n)).length})`],
+                                ['disabled', `Nonaktif (${allPermissionNames.filter((n) => !selectedSet.has(n)).length})`],
                             ] as const
                         ).map(([id, label]) => (
                             <button
@@ -161,7 +161,7 @@ export default function PermissionMatrix({
                                 className={cn(
                                     'rounded-md px-2.5 py-1 font-medium transition-colors',
                                     statusFilter === id
-                                        ? 'bg-[var(--surface)] text-[var(--accent)] shadow-2xs'
+                                        ? 'bg-[var(--surface)] text-[var(--accent-fg)] shadow-2xs'
                                         : 'text-[var(--text-2)] hover:text-[var(--text)]',
                                 )}
                             >
@@ -187,7 +187,7 @@ export default function PermissionMatrix({
                             <button
                                 type="button"
                                 onClick={() => toggleAll(true)}
-                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[11px] font-medium text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent-fg)]"
                             >
                                 <Check className="h-3.5 w-3.5" /> Pilih Semua
                             </button>
@@ -203,7 +203,7 @@ export default function PermissionMatrix({
                 </div>
             </div>
 
-            {/* Domain Groups (Flows naturally with page — zero double nested scrollbars) */}
+            {/* Domain Groups (Flows naturally with page; zero double nested scrollbars) */}
             <div className="divide-y divide-[var(--border)]">
                 {filteredModules.length === 0 ? (
                     <div className="p-8 text-center text-xs text-[var(--text-3)]">
@@ -243,7 +243,7 @@ export default function PermissionMatrix({
                                                 isFull
                                                     ? 'bg-[var(--success-soft)] text-[var(--success)]'
                                                     : checkedInRow > 0
-                                                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                                                      ? 'bg-[var(--accent-soft)] text-[var(--accent-fg)]'
                                                       : 'bg-[var(--surface-2)] text-[var(--text-3)]',
                                             )}
                                         >
@@ -255,15 +255,17 @@ export default function PermissionMatrix({
                                         <div className="flex items-center gap-1 text-[11px]">
                                             <button
                                                 type="button"
+                                                disabled={isFull}
                                                 onClick={() => toggleRow(origMod, true)}
-                                                className="inline-flex h-6 items-center rounded px-2 font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+                                                className="inline-flex h-7 items-center rounded-md px-2 font-medium text-[var(--accent-fg)] hover:bg-[var(--accent-soft)] disabled:opacity-40"
                                             >
                                                 Aktifkan Modul
                                             </button>
                                             <button
                                                 type="button"
+                                                disabled={checkedInRow === 0}
                                                 onClick={() => toggleRow(origMod, false)}
-                                                className="inline-flex h-6 items-center rounded px-2 text-[var(--text-3)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                                                className="inline-flex h-7 items-center rounded-md px-2 text-[var(--text-3)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] disabled:opacity-40"
                                             >
                                                 Reset
                                             </button>
@@ -286,11 +288,16 @@ export default function PermissionMatrix({
                                                     role="switch"
                                                     aria-checked={checked}
                                                     disabled={isDisabled}
-                                                    title={act.description ?? act.name}
+                                                    title={
+                                                        !isAllowed
+                                                            ? `${act.description ?? act.name} (Di luar batas wewenang peran Anda)`
+                                                            : (act.description ?? act.name)
+                                                    }
                                                     onClick={() => handleToggle(origMod, act, !checked)}
                                                     className={cn(
                                                         'group flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors',
-                                                        isDisabled ? 'cursor-not-allowed opacity-70' : 'cursor-pointer',
+                                                        isDisabled ? 'cursor-not-allowed' : 'cursor-pointer',
+                                                        !isAllowed && 'opacity-60',
                                                         checked
                                                             ? 'border-[var(--accent)]/35 bg-[var(--accent-soft)]/50'
                                                             : 'border-transparent bg-[var(--bg)]/60 hover:border-[var(--border)] hover:bg-[var(--surface-2)]/50',
@@ -307,9 +314,6 @@ export default function PermissionMatrix({
                                                                 {act.label}
                                                             </span>
                                                             {!isAllowed && <Lock className="h-3 w-3 shrink-0 text-[var(--text-3)]" />}
-                                                        </div>
-                                                        <div className="truncate font-mono text-[10px] text-[var(--text-3)]">
-                                                            {act.name}
                                                         </div>
                                                     </div>
 

@@ -12,7 +12,7 @@ class EnsurePasswordChanged
     {
         $user = $request->user();
 
-        if ($user && $user->must_change_password && ! $request->routeIs('password.required*', 'privacy.consent*', 'sso.logout')) {
+        if ($user && $user->must_change_password && ! $request->routeIs('password.required*', 'sso.logout')) {
             return redirect()->route('password.required');
         }
 

@@ -19,6 +19,9 @@ class Grade extends Model
         'letter_grade',
         'is_published',
         'published_at',
+        'is_locked',
+        'locked_at',
+        'locked_by',
     ];
 
     protected function casts(): array
@@ -32,6 +35,8 @@ class Grade extends Model
             'final_score' => 'float',
             'is_published' => 'boolean',
             'published_at' => 'datetime',
+            'is_locked' => 'boolean',
+            'locked_at' => 'datetime',
         ];
     }
 

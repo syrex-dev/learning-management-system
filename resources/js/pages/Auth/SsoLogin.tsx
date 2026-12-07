@@ -11,11 +11,13 @@ import {
     KeyRound,
     Lock,
     Mail,
+    Moon,
     Send,
     ShieldCheck,
-    Sparkles,
+    Sun,
     UserCog,
 } from 'lucide-react';
+import { InAppToastViewport } from '@/components/InAppToast';
 import { UserAvatar, cn } from '@/components/ui';
 import type { SharedProps } from '@/types/lms';
 
@@ -28,6 +30,9 @@ interface DemoUser {
     role: string;
     role_label: string;
     prodi: string | null;
+    semester?: number | null;
+    angkatan?: string | null;
+    must_change_password?: boolean;
     needs_privacy_consent: boolean;
 }
 
@@ -38,35 +43,54 @@ interface Props {
         code_challenge_method: string;
         code_challenge: string;
         state: string;
+        external_oidc_enabled?: boolean;
     };
+    demoMode?: boolean;
     demoUsers: DemoUser[];
 }
 
-export default function SsoLogin({ oidcChallenge, demoUsers }: Props) {
+export default function SsoLogin({ oidcChallenge, demoMode = false, demoUsers }: Props) {
+    const showDemoPanel = Boolean(demoMode && demoUsers.length > 0);
     const { props } = usePage<SharedProps>();
     const flash = props.flash;
 
     const [showPassword, setShowPassword] = useState(false);
     const [roleGroup, setRoleGroup] = useState<'all' | 'mhs' | 'dosen' | 'admin'>('all');
+    const [prodiFilter, setProdiFilter] = useState<string>('all');
+    const [angkatanFilter, setAngkatanFilter] = useState<string>('all');
+    const [demoSearch, setDemoSearch] = useState('');
     const [mobileMode, setMobileMode] = useState<'login' | 'demo'>('login');
     const [authView, setAuthView] = useState<'login' | 'forgot'>('login');
     const [forgotMode, setForgotMode] = useState<'otp' | 'admin'>('otp');
     const [sendingOtp, setSendingOtp] = useState(false);
+    const [loadingDemoId, setLoadingDemoId] = useState<number | null>(null);
+    const [dark, setDark] = useState<boolean>(() => {
+        if (typeof window === 'undefined') return false;
+        return document.documentElement.classList.contains('dark');
+    });
+
+    const toggleTheme = () => {
+        const next = !dark;
+        setDark(next);
+        document.documentElement.classList.toggle('dark', next);
+        localStorage.setItem('poltekmi-theme', next ? 'dark' : 'light');
+    };
 
     const form = useForm({
-        identifier: '2301010011',
-        password: 'poltekmi2026',
+        identifier: showDemoPanel ? '2301010011' : '',
+        password: showDemoPanel ? 'poltekmi2026' : '',
+        totp_code: '',
     });
 
     const resetOtpForm = useForm({
-        account: '2301010011@poltekmi.ac.id',
+        account: showDemoPanel ? '2301010011@poltekmi.ac.id' : '',
         otp_code: '',
         password: '',
         password_confirmation: '',
     });
 
     const adminRequestForm = useForm({
-        account: '2301010011@poltekmi.ac.id',
+        account: showDemoPanel ? '2301010011@poltekmi.ac.id' : '',
         reason: '',
     });
 
@@ -109,80 +133,103 @@ export default function SsoLogin({ oidcChallenge, demoUsers }: Props) {
     };
 
     const handleQuickDemo = (user: DemoUser) => {
-        router.post('/sso/login', {
-            identifier: user.identifier,
-            demo_user_id: user.id,
-        });
+        if (loadingDemoId !== null) return;
+        setLoadingDemoId(user.id);
+        router.post(
+            '/sso/login',
+            {
+                identifier: user.identifier,
+                demo_user_id: user.id,
+            },
+            {
+                onFinish: () => setLoadingDemoId(null),
+            },
+        );
     };
 
     const filteredDemo = demoUsers.filter((u) => {
-        if (roleGroup === 'mhs') return u.role === 'mahasiswa';
-        if (roleGroup === 'dosen') return ['dosen', 'kaprodi', 'dosen_pa'].includes(u.role);
-        if (roleGroup === 'admin') return ['admin_akademik', 'admin_sistem'].includes(u.role);
+        if (roleGroup === 'mhs' && u.role !== 'mahasiswa') return false;
+        if (roleGroup === 'dosen' && !['dosen', 'kaprodi', 'dosen_pa'].includes(u.role)) return false;
+        if (roleGroup === 'admin' && !['admin_akademik', 'admin_sistem'].includes(u.role)) return false;
+        if (prodiFilter !== 'all' && !(u.prodi ?? '').includes(prodiFilter)) return false;
+        if (angkatanFilter !== 'all' && u.angkatan !== angkatanFilter) return false;
+        const q = demoSearch.trim().toLowerCase();
+        if (q) {
+            return (
+                u.name.toLowerCase().includes(q) ||
+                u.identifier.toLowerCase().includes(q) ||
+                (u.prodi ?? '').toLowerCase().includes(q)
+            );
+        }
         return true;
     });
 
     return (
-        <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
-            <Head title="Masuk LMS — Politeknik Mardira Indonesia" />
+        <div className="min-h-screen text-[var(--text)]">
+            <Head title="Masuk PANDU - Politeknik Mardira Indonesia" />
+            <InAppToastViewport flash={flash} className="sm:top-6" />
 
-            <div className="mx-auto flex min-h-screen max-w-6xl flex-col justify-center px-4 py-6 sm:px-6 lg:py-12">
-                {flash?.error && (
-                    <div className="mb-4 rounded-lg border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] bg-[var(--danger-soft)] px-4 py-3 text-xs font-medium text-[var(--danger)]">
-                        {flash.error}
-                    </div>
-                )}
-                {flash?.success && (
-                    <div className="mb-4 flex items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--success)_35%,transparent)] bg-[var(--success-soft)] px-4 py-3 text-xs font-medium text-[var(--success)]">
-                        <CheckCircle2 className="h-4 w-4 shrink-0" />
-                        <span>{flash.success}</span>
-                    </div>
-                )}
-                {flash?.dev_otp && (
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--accent)]">
-                        <span className="inline-flex items-center gap-2 font-medium">
-                            <Mail className="h-4 w-4 shrink-0" />
-                            Pratinjau Email Lokal (MAIL_MAILER=log): Kode OTP Anda adalah{' '}
-                            <strong className="font-mono text-sm tracking-widest">{flash.dev_otp}</strong>
+            <header className="border-b border-[var(--border)] bg-[var(--surface)] backdrop-blur-md">
+                <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+                    <div className="flex items-center gap-2.5">
+                        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--accent)] text-white shadow-xs">
+                            <GraduationCap className="h-4 w-4" />
+                        </div>
+                        <span className="text-sm font-bold tracking-tight text-[var(--text)]">PANDU</span>
+                        <span className="hidden text-xs text-[var(--text-3)] sm:inline">
+                            · Portal Pembelajaran Terpadu Politeknik Mardira Indonesia
                         </span>
                     </div>
-                )}
-
-                {/* Mobile Mode Switcher (reduces scrolling on small phones) */}
-                <div className="mb-4 grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 lg:hidden">
                     <button
                         type="button"
-                        onClick={() => setMobileMode('login')}
-                        className={cn(
-                            'h-9 rounded-lg text-xs font-medium transition-colors',
-                            mobileMode === 'login' ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-2)]',
-                        )}
+                        onClick={toggleTheme}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-2)]/70 px-2.5 text-xs font-medium text-[var(--text-2)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text)]"
                     >
-                        {authView === 'forgot' ? 'Pemulihan Sandi' : 'Masuk NIM / NIDN'}
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setMobileMode('demo')}
-                        className={cn(
-                            'h-9 rounded-lg text-xs font-medium transition-colors',
-                            mobileMode === 'demo' ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-2)]',
-                        )}
-                    >
-                        Akses Cepat Demo ({demoUsers.length})
+                        {dark ? <Sun className="h-3.5 w-3.5 text-amber-400" /> : <Moon className="h-3.5 w-3.5 text-[var(--accent-fg)]" />}
+                        <span>{dark ? 'Mode Terang' : 'Mode Gelap'}</span>
                     </button>
                 </div>
+            </header>
 
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+            <div className="mx-auto flex min-h-[calc(100vh-3.5rem)] max-w-6xl flex-col justify-center px-4 py-6 sm:px-6 lg:py-12">
+
+                {/* Mobile Mode Switcher (reduces scrolling on small phones) */}
+                {showDemoPanel && (
+                    <div className="mb-4 grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 lg:hidden">
+                        <button
+                            type="button"
+                            onClick={() => setMobileMode('login')}
+                            className={cn(
+                                'h-9 rounded-lg text-xs font-medium transition-colors',
+                                mobileMode === 'login' ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-2)]',
+                            )}
+                        >
+                            {authView === 'forgot' ? 'Pemulihan Sandi' : 'Masuk NIM / NIDN'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setMobileMode('demo')}
+                            className={cn(
+                                'h-9 rounded-lg text-xs font-medium transition-colors',
+                                mobileMode === 'demo' ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-2)]',
+                            )}
+                        >
+                            Akses Cepat Demo ({demoUsers.length})
+                        </button>
+                    </div>
+                )}
+
+                <div className={cn('grid grid-cols-1 gap-6 lg:items-stretch', showDemoPanel ? 'lg:grid-cols-12' : 'mx-auto w-full max-w-md')}>
                     {/* Left: Official Poltekmi SSO Gateway OR Forgot Password Flow */}
-                    <div className={cn('min-w-0 lg:col-span-5 lg:block', mobileMode === 'login' ? 'block' : 'hidden')}>
-                        <div className="card-surface overflow-hidden rounded-xl border-t-3 border-t-[var(--accent)]">
+                    <div className={cn('min-w-0 lg:flex lg:flex-col', showDemoPanel ? 'lg:col-span-5' : '', mobileMode === 'login' || !showDemoPanel ? 'block' : 'hidden')}>
+                        <div className="card-surface flex h-full flex-col justify-between overflow-hidden rounded-xl border-t-2 border-t-[var(--accent)]">
                             <div className="p-5 sm:p-7">
                                 <div className="flex items-center gap-3.5">
                                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)] text-white shadow-sm">
                                         <GraduationCap className="h-6 w-6" />
                                     </div>
                                     <div>
-                                        <div className="font-mono text-[10.5px] font-semibold tracking-wider text-[var(--accent)] uppercase">
+                                        <div className="text-xs font-medium text-[var(--accent-fg)]">
                                             Portal Pembelajaran Digital
                                         </div>
                                         <h1 className="text-base font-semibold tracking-tight text-[var(--text)]">
@@ -193,8 +240,8 @@ export default function SsoLogin({ oidcChallenge, demoUsers }: Props) {
 
                                 {authView === 'login' ? (
                                     <>
-                                        <p className="mt-3.5 text-xs leading-relaxed text-[var(--text-2)]">
-                                            Masuk dengan akun SSO kampus untuk mengakses ruang kuliah, materi pembelajaran, tugas, kuis, presensi, dan nilai.
+                                        <p className="mt-4 border-t border-[var(--border)] pt-4 text-xs leading-relaxed text-[var(--text-2)]">
+                                            Masuk dengan akun kampus ke <strong className="text-[var(--text)]">PANDU</strong> untuk mengakses materi perkuliahan, tugas, kuis, presensi, dan nilai.
                                         </p>
 
                                         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
@@ -220,7 +267,7 @@ export default function SsoLogin({ oidcChallenge, demoUsers }: Props) {
                                                     <button
                                                         type="button"
                                                         onClick={() => setAuthView('forgot')}
-                                                        className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                                                        className="text-[11px] font-medium text-[var(--accent-fg)] hover:underline"
                                                     >
                                                         Lupa kata sandi?
                                                     </button>
@@ -241,10 +288,31 @@ export default function SsoLogin({ oidcChallenge, demoUsers }: Props) {
                                                         {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                                                     </button>
                                                 </div>
-                                                <div className="mt-1 font-mono text-[10.5px] text-[var(--text-3)]">
-                                                    Sandi default demo: poltekmi2026
-                                                </div>
+                                                {showDemoPanel && (
+                                                    <div className="mt-1 font-mono text-[10.5px] text-[var(--text-3)]">
+                                                        Sandi default demo: poltekmi2026
+                                                    </div>
+                                                )}
                                             </div>
+
+                                            {(form.errors.totp_code || form.data.totp_code !== '') && (
+                                                <div>
+                                                    <label className="block text-xs font-medium text-[var(--text)]">
+                                                        Kode Autentikasi Dua Faktor (TOTP / Pemulihan)
+                                                    </label>
+                                                    <input
+                                                        type="text"
+                                                        value={form.data.totp_code}
+                                                        onChange={(e) => form.setData('totp_code', e.target.value)}
+                                                        placeholder="Masukkan 6 digit kode TOTP atau kode pemulihan"
+                                                        autoFocus
+                                                        className="mt-1.5 h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-sm tracking-wider text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                                                    />
+                                                    {form.errors.totp_code && (
+                                                        <p className="mt-1 text-xs text-[var(--danger)]">{form.errors.totp_code}</p>
+                                                    )}
+                                                </div>
+                                            )}
 
                                             <button
                                                 type="submit"
@@ -252,8 +320,18 @@ export default function SsoLogin({ oidcChallenge, demoUsers }: Props) {
                                                 className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-sm font-medium text-white shadow-xs transition-all hover:bg-[var(--accent-hover)] active:scale-[0.99] disabled:opacity-60"
                                             >
                                                 <KeyRound className="h-4 w-4" />
-                                                {form.processing ? 'Memverifikasi Akun...' : 'Masuk ke LMS'}
+                                                {form.processing ? 'Memverifikasi Akun...' : 'Masuk ke PANDU'}
                                             </button>
+
+                                            {oidcChallenge.external_oidc_enabled && (
+                                                <a
+                                                    href="/sso/redirect"
+                                                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-4 text-xs font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent)] hover:text-white"
+                                                >
+                                                    <ShieldCheck className="h-4 w-4" />
+                                                    Masuk via SSO Kampus
+                                                </a>
+                                            )}
                                         </form>
                                     </>
                                 ) : (
@@ -261,16 +339,16 @@ export default function SsoLogin({ oidcChallenge, demoUsers }: Props) {
                                         <button
                                             type="button"
                                             onClick={() => setAuthView('login')}
-                                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-2)] hover:text-[var(--accent)]"
+                                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-2)] hover:text-[var(--accent-fg)]"
                                         >
                                             <ArrowLeft className="h-3.5 w-3.5" />
                                             Kembali ke Halaman Masuk
                                         </button>
 
                                         <div>
-                                            <h2 className="text-sm font-semibold text-[var(--text)]">Pemulihan Kata Sandi Mahasiswa</h2>
+                                            <h2 className="text-sm font-semibold text-[var(--text)]">Pemulihan Kata Sandi Akun SSO</h2>
                                             <p className="mt-0.5 text-[11.5px] text-[var(--text-2)]">
-                                                Pilih verifikasi kode OTP melalui email kampus atau ajukan pembaruan langsung ke Admin Akademik.
+                                                Pilih verifikasi kode OTP melalui email atau ajukan pembaruan langsung ke Admin Akademik.
                                             </p>
                                         </div>
 
@@ -281,7 +359,7 @@ export default function SsoLogin({ oidcChallenge, demoUsers }: Props) {
                                                 className={cn(
                                                     'flex h-8 items-center justify-center gap-1.5 rounded-md text-[11px] font-medium transition-colors',
                                                     forgotMode === 'otp'
-                                                        ? 'bg-[var(--surface)] text-[var(--accent)] shadow-2xs'
+                                                        ? 'bg-[var(--surface)] text-[var(--accent-fg)] shadow-2xs'
                                                         : 'text-[var(--text-2)] hover:text-[var(--text)]',
                                                 )}
                                             >
@@ -294,7 +372,7 @@ export default function SsoLogin({ oidcChallenge, demoUsers }: Props) {
                                                 className={cn(
                                                     'flex h-8 items-center justify-center gap-1.5 rounded-md text-[11px] font-medium transition-colors',
                                                     forgotMode === 'admin'
-                                                        ? 'bg-[var(--surface)] text-[var(--accent)] shadow-2xs'
+                                                        ? 'bg-[var(--surface)] text-[var(--accent-fg)] shadow-2xs'
                                                         : 'text-[var(--text-2)] hover:text-[var(--text)]',
                                                 )}
                                             >
@@ -307,7 +385,7 @@ export default function SsoLogin({ oidcChallenge, demoUsers }: Props) {
                                             <form onSubmit={handleResetWithOtp} className="space-y-3">
                                                 <div>
                                                     <label className="block text-xs font-medium text-[var(--text)]">
-                                                        Email Kampus atau NIM/NIDN
+                                                        Email Kampus, Email Pribadi, atau NIM/NIDN
                                                     </label>
                                                     <div className="mt-1 flex gap-2">
                                                         <input
@@ -315,14 +393,14 @@ export default function SsoLogin({ oidcChallenge, demoUsers }: Props) {
                                                             required
                                                             value={resetOtpForm.data.account}
                                                             onChange={(e) => resetOtpForm.setData('account', e.target.value)}
-                                                            placeholder="2301010011@poltekmi.ac.id"
+                                                            placeholder="2301010011 atau email pribadi"
                                                             className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-xs"
                                                         />
                                                         <button
                                                             type="button"
                                                             disabled={sendingOtp}
                                                             onClick={handleSendForgotOtp}
-                                                            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-3 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-60"
+                                                            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] px-3 text-[11px] font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-60"
                                                         >
                                                             <Send className="h-3.5 w-3.5" />
                                                             {sendingOtp ? 'Mengirim...' : 'Kirim OTP'}
@@ -349,6 +427,9 @@ export default function SsoLogin({ oidcChallenge, demoUsers }: Props) {
                                                         placeholder="Masukkan 6 digit kode dari email"
                                                         className="mt-1 h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 font-mono text-sm tracking-widest"
                                                     />
+                                                    <p className="mt-1 text-[10.5px] text-[var(--text-3)]">
+                                                        Kode OTP dikirim otomatis ke email pribadi terverifikasi Anda (bila sudah ditautkan).
+                                                    </p>
                                                     {resetOtpForm.errors.otp_code && (
                                                         <p className="mt-1 text-xs text-[var(--danger)]">{resetOtpForm.errors.otp_code}</p>
                                                     )}
@@ -465,13 +546,13 @@ export default function SsoLogin({ oidcChallenge, demoUsers }: Props) {
                     </div>
 
                     {/* Right: Quick Role Switcher Directory */}
-                    <div className={cn('min-w-0 lg:col-span-7 lg:block', mobileMode === 'demo' ? 'block' : 'hidden')}>
+                    {showDemoPanel && (
+                        <div className={cn('min-w-0 lg:col-span-7 lg:block', mobileMode === 'demo' ? 'block' : 'hidden')}>
                         <div className="card-surface rounded-xl p-5 sm:p-6">
                             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
                                 <div>
-                                    <div className="flex items-center gap-1.5 font-mono text-[10.5px] font-semibold text-[var(--accent)] uppercase">
-                                        <Sparkles className="h-3.5 w-3.5" />
-                                        Akses Simulasi Cepat
+                                    <div className="text-[11px] font-medium text-[var(--text-3)]">
+                                        Direktori Akun Demo
                                     </div>
                                     <h2 className="mt-0.5 text-base font-semibold text-[var(--text)]">
                                         Pilih Peran Civitas Kampus
@@ -502,44 +583,108 @@ export default function SsoLogin({ oidcChallenge, demoUsers }: Props) {
                                 </div>
                             </div>
 
-                            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                            {/* Filter Prodi & Angkatan (2023-2026) + Cari Cepat */}
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+                                <input
+                                    type="search"
+                                    value={demoSearch}
+                                    onChange={(e) => setDemoSearch(e.target.value)}
+                                    placeholder="Cari nama, NIM/NIDN, atau prodi..."
+                                    className="h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 text-[11px] text-[var(--text)] focus:border-[var(--accent)] focus:outline-none sm:min-w-[180px] sm:flex-1"
+                                />
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    {[
+                                        { id: 'all', label: 'Semua Prodi' },
+                                        { id: 'Perangkat Lunak', label: 'TRPL' },
+                                        { id: 'Multimedia', label: 'TRM' },
+                                        { id: 'Bisnis Digital', label: 'Bisnis Digital' },
+                                    ].map((pr) => (
+                                        <button
+                                            key={pr.id}
+                                            type="button"
+                                            onClick={() => setProdiFilter(pr.id)}
+                                            className={cn(
+                                                'rounded-md border px-2 py-1 text-[10.5px] font-medium transition-colors',
+                                                prodiFilter === pr.id
+                                                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-fg)]'
+                                                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--text-2)] hover:text-[var(--text)]',
+                                            )}
+                                        >
+                                            {pr.label}
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="flex items-center gap-1">
+                                    {['all', '2023', '2024', '2025', '2026'].map((yr) => (
+                                        <button
+                                            key={yr}
+                                            type="button"
+                                            onClick={() => setAngkatanFilter(yr)}
+                                            className={cn(
+                                                'rounded-md border px-2 py-1 font-mono text-[10.5px] font-medium transition-colors',
+                                                angkatanFilter === yr
+                                                    ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                                                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--text-2)] hover:text-[var(--text)]',
+                                            )}
+                                        >
+                                            {yr === 'all' ? 'All' : yr}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="mt-3 grid max-h-[540px] gap-3 overflow-y-auto pr-1 sm:grid-cols-2">
                                 {filteredDemo.map((u) => (
                                     <button
                                         key={u.id}
                                         type="button"
+                                        disabled={loadingDemoId !== null}
                                         onClick={() => handleQuickDemo(u)}
                                         className={cn(
-                                            'interactive-card group flex flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-left',
-                                            u.needs_privacy_consent && 'border-dashed border-[var(--warning)]',
+                                            'interactive-card group flex flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-left disabled:opacity-60',
+                                            loadingDemoId === u.id && 'border-[var(--accent)] bg-[var(--accent-soft)]/35',
+                                            (u.must_change_password || u.needs_privacy_consent) && 'border-dashed border-[var(--warning)]',
                                         )}
                                     >
                                         <div className="flex items-center justify-between gap-2">
                                             <div className="flex items-center gap-2.5">
                                                 <UserAvatar name={u.name} avatarUrl={u.avatar_url} size="sm" />
-                                                <span className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
+                                                <span className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-fg)]">
                                                     {u.role_label}
                                                 </span>
                                             </div>
-                                            <ArrowRight className="h-4 w-4 text-[var(--text-3)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--accent)]" />
+                                            <ArrowRight className="h-4 w-4 text-[var(--text-3)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--accent-fg)]" />
                                         </div>
 
                                         <div className="mt-2.5">
                                             <div className="truncate text-[13px] font-semibold text-[var(--text)]">{u.name}</div>
-                                            <div className="mt-0.5 font-mono text-[11px] text-[var(--text-2)]">{u.identifier}</div>
+                                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[var(--text-2)]">
+                                                <span>{u.identifier}</span>
+                                                {u.angkatan && (
+                                                    <span className="rounded bg-[var(--surface-2)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-fg)]">
+                                                        Angkatan {u.angkatan}{u.semester ? ` · Sem ${u.semester}` : ''}
+                                                    </span>
+                                                )}
+                                            </div>
                                             <div className="mt-0.5 truncate text-[11px] text-[var(--text-3)]">{u.prodi ?? 'Poltekmi'}</div>
                                         </div>
 
-                                        {u.needs_privacy_consent && (
+                                        {(u.must_change_password || u.needs_privacy_consent) && (
                                             <div className="mt-2.5 flex items-center gap-1.5 rounded-md bg-[var(--warning-soft)] px-2 py-1 text-[10px] font-medium text-[var(--warning)]">
                                                 <Lock className="h-3 w-3 shrink-0" />
-                                                Memerlukan persetujuan privasi awal
+                                                {u.must_change_password && u.needs_privacy_consent
+                                                    ? 'Wajib ganti sandi awal & privasi PDP'
+                                                    : u.must_change_password
+                                                      ? 'Wajib ganti kata sandi awal'
+                                                      : 'Memerlukan persetujuan privasi awal'}
                                             </div>
                                         )}
                                     </button>
                                 ))}
                             </div>
                         </div>
-                    </div>
+                        </div>
+                    )}
                 </div>
             </div>
         </div>

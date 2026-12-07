@@ -3,10 +3,10 @@ import '../css/app.css';
 import { createInertiaApp } from '@inertiajs/react';
 import { createRoot } from 'react-dom/client';
 
-const appName = 'LMS Politeknik Mardira Indonesia';
+const appName = 'PANDU Poltekmi';
 
 createInertiaApp({
-    title: (title) => (title ? `${title} — ${appName}` : appName),
+    title: (title) => (title ? `${title} - ${appName}` : appName),
     resolve: async (name) => {
         const pages = import.meta.glob<{ default: React.ComponentType<any> }>('./pages/**/*.tsx');
         const loader = pages[`./pages/${name}.tsx`];

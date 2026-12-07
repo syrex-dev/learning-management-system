@@ -18,7 +18,7 @@ php artisan migrate:fresh --seed
 
 Konfigurasi Docker siap pakai tersedia pada `Dockerfile`, `compose.yaml`, `docker/nginx/default.conf`, `docker/php/local.ini`, dan `docker/entrypoint.sh`:
 
-- **App Container (`app`)**: Multi-stage build (Node 22 Vite build + Composer 2 + PHP 8.4 FPM Alpine dengan ekstensi `pdo_pgsql`, `zip`, `intl`, `opcache`).
+- **App Container (`app`)**: Multi-stage build (Node 22 Vite build + Composer 2 + PHP 8.5 FPM Alpine dengan ekstensi `pdo_pgsql`, `zip`, `intl`, dan OPcache inti PHP 8.5).
 - **Web Server (`nginx`)**: Nginx 1.27 Alpine pada port `8080`.
 - **Database (`postgres`)**: PostgreSQL 16 Alpine (`lms_poltekmi` / `lms_user` / `lms_secret_password`) pada port `5432`, otomatis menjalankan migrasi dan seeder saat startup pertama.
 

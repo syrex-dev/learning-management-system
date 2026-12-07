@@ -5,12 +5,15 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\RoleLevel;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\RbacService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -30,6 +33,14 @@ class RbacController extends Controller
             ->orderByDesc('is_system')
             ->orderBy('name')
             ->get();
+
+        $levels = RoleLevel::query()
+            ->with(['roles' => fn ($q) => $q->orderBy('name')->select('id', 'slug', 'name', 'level', 'is_system')])
+            ->withCount('roles')
+            ->orderBy('level')
+            ->get();
+
+        $levelNameMap = $levels->pluck('name', 'level');
 
         $allPermissions = Permission::query()
             ->orderBy('id')
@@ -51,6 +62,7 @@ class RbacController extends Controller
             'name' => $r->name,
             'description' => $r->description,
             'level' => $r->level,
+            'level_name' => $levelNameMap[$r->level] ?? "Level {$r->level}",
             'is_system' => $r->is_system,
             'is_highest' => $r->isHighestAuthority(),
             'users_count' => $r->users_count,
@@ -65,6 +77,27 @@ class RbacController extends Controller
                 && ! $r->is_system
                 && $r->users_count === 0
                 && ($actorLevel === 1 || $r->level > $actorLevel),
+        ]);
+
+        $serializedLevels = $levels->map(fn (RoleLevel $lvl) => [
+            'id' => $lvl->id,
+            'level' => $lvl->level,
+            'name' => $lvl->name,
+            'description' => $lvl->description,
+            'is_locked' => $lvl->is_locked || $lvl->level === 1,
+            'roles_count' => $lvl->roles_count,
+            'roles' => $lvl->roles->map(fn (Role $r) => [
+                'id' => $r->id,
+                'slug' => $r->slug,
+                'name' => $r->name,
+                'is_system' => $r->is_system,
+            ])->values(),
+            'can_edit' => $actor->hasPermission('rbac.manage') && ($actorLevel === 1 || $lvl->level > $actorLevel),
+            'can_delete' => $actor->hasPermission('rbac.manage')
+                && ! $lvl->is_locked
+                && $lvl->level !== 1
+                && $lvl->roles_count === 0
+                && ($actorLevel === 1 || $lvl->level > $actorLevel),
         ]);
 
         $users = User::query()
@@ -92,6 +125,7 @@ class RbacController extends Controller
 
         return Inertia::render('Admin/Rbac', [
             'roles' => $serializedRoles,
+            'levels' => $serializedLevels,
             'modules' => $modules,
             'users' => $users,
             'recentRbacLogs' => $recentRbacLogs,
@@ -99,6 +133,7 @@ class RbacController extends Controller
                 'total_roles' => $roles->count(),
                 'preset_roles' => $roles->where('is_system', true)->count(),
                 'custom_roles' => $roles->where('is_system', false)->count(),
+                'total_levels' => $levels->count(),
                 'total_permissions' => $allPermissions->count(),
             ],
             'currentUser' => [
@@ -131,6 +166,9 @@ class RbacController extends Controller
 
         $allowed = RbacService::permissionsForUser($actor);
         $filteredPerms = array_values(array_intersect($validated['permissions'], $allowed));
+        if ($filteredPerms === []) {
+            return back()->withErrors(['permissions' => 'Minimal satu hak akses yang valid dan berada dalam otoritas Anda harus dipilih.']);
+        }
 
         $slug = Str::slug((string) (($validated['slug'] ?? null) ?: $validated['name']), '_');
         if (Role::query()->where('slug', $slug)->exists()) {
@@ -145,6 +183,11 @@ class RbacController extends Controller
             'is_system' => false,
             'created_by' => $actor->id,
         ]);
+
+        RoleLevel::query()->firstOrCreate(
+            ['level' => (int) $validated['level']],
+            ['name' => $validated['name'], 'description' => $validated['description'] ?? null, 'is_locked' => false]
+        );
 
         $permIds = Permission::query()->whereIn('name', $filteredPerms)->pluck('id');
         $role->permissions()->sync($permIds);
@@ -184,14 +227,27 @@ class RbacController extends Controller
             'permissions.*' => ['required', 'string', 'exists:permissions,name'],
         ]);
 
+        $newLevel = (int) $validated['level'];
+        if ($actorLevel !== 1 && $newLevel <= $actorLevel) {
+            return back()->withErrors(['level' => 'Aturan anti-eskalasi: level peran harus di bawah level otoritas Anda.']);
+        }
+
         $allowed = RbacService::permissionsForUser($actor);
         $filteredPerms = array_values(array_intersect($validated['permissions'], $allowed));
+        if ($filteredPerms === []) {
+            return back()->withErrors(['permissions' => 'Minimal satu hak akses yang valid dan berada dalam otoritas Anda harus dipilih.']);
+        }
 
         $role->update([
             'name' => $validated['name'],
             'description' => $validated['description'] ?? null,
-            'level' => $role->is_system ? $role->level : (int) $validated['level'],
+            'level' => $newLevel,
         ]);
+
+        RoleLevel::query()->firstOrCreate(
+            ['level' => $newLevel],
+            ['name' => $validated['name'], 'description' => $validated['description'] ?? null, 'is_locked' => false]
+        );
 
         $permIds = Permission::query()->whereIn('name', $filteredPerms)->pluck('id');
         $role->permissions()->sync($permIds);
@@ -199,19 +255,157 @@ class RbacController extends Controller
 
         AuditLogger::log(
             'RBAC_ROLE_UPDATED',
-            "Matriks hak akses peran '{$role->name}' diperbarui ({$permIds->count()} izin aktif).",
+            "Matriks & level peran '{$role->name}' (L{$role->level}) diperbarui ({$permIds->count()} izin aktif).",
             $actor,
             'Role',
             $role->id,
-            ['slug' => $role->slug, 'perm_count' => $permIds->count()],
+            ['slug' => $role->slug, 'level' => $role->level, 'perm_count' => $permIds->count()],
             $request
         );
 
-        return back()->with('success', "Hak akses peran '{$role->name}' diperbarui & cache RBAC disegarkan.");
+        return back()->with('success', "Peran '{$role->name}' (Level {$role->level}) diperbarui & cache RBAC disegarkan.");
+    }
+
+    public function storeLevel(Request $request): RedirectResponse
+    {
+        $actor = $request->user();
+        $actorLevel = $actor->roleLevel();
+
+        $validated = $request->validate([
+            'level' => ['required', 'integer', 'min:2', 'max:99', 'unique:role_levels,level'],
+            'name' => ['required', 'string', 'max:80'],
+            'description' => ['nullable', 'string', 'max:255'],
+        ], [
+            'level.unique' => 'Nomor level hierarki tersebut sudah terdaftar.',
+        ]);
+
+        $levelNumber = (int) $validated['level'];
+        if ($actorLevel !== 1 && $levelNumber <= $actorLevel) {
+            return back()->withErrors(['level' => 'Anti-eskalasi: level baru harus berada di bawah otoritas Anda.']);
+        }
+
+        $roleLevel = RoleLevel::query()->create([
+            'level' => $levelNumber,
+            'name' => trim($validated['name']),
+            'description' => isset($validated['description']) && trim($validated['description']) !== '' ? trim($validated['description']) : null,
+            'is_locked' => false,
+        ]);
+
+        RbacService::flushCache();
+
+        AuditLogger::log(
+            'RBAC_LEVEL_CREATED',
+            "Admin Sistem menambahkan level hierarki L{$roleLevel->level} ({$roleLevel->name}).",
+            $actor,
+            'RoleLevel',
+            $roleLevel->id,
+            ['level' => $roleLevel->level, 'name' => $roleLevel->name],
+            $request
+        );
+
+        return back()->with('success', "Level hierarki L{$roleLevel->level} ({$roleLevel->name}) berhasil dibuat.");
+    }
+
+    public function updateLevel(Request $request, RoleLevel $roleLevel): RedirectResponse
+    {
+        $actor = $request->user();
+        $actorLevel = $actor->roleLevel();
+        $isLocked = $roleLevel->is_locked || $roleLevel->level === 1;
+
+        if ($actorLevel !== 1 && $roleLevel->level <= $actorLevel) {
+            abort(403, 'Anti-eskalasi: tidak boleh menyunting level setara atau lebih tinggi dari otoritas Anda.');
+        }
+
+        $rules = [
+            'name' => ['required', 'string', 'max:80'],
+            'description' => ['nullable', 'string', 'max:255'],
+        ];
+        if (! $isLocked) {
+            $rules['level'] = ['required', 'integer', 'min:2', 'max:99', Rule::unique('role_levels', 'level')->ignore($roleLevel->id)];
+        }
+
+        $validated = $request->validate($rules, [
+            'level.unique' => 'Nomor level hierarki tersebut sudah digunakan tingkatan lain.',
+        ]);
+
+        $oldLevel = $roleLevel->level;
+        $newLevel = $isLocked ? $oldLevel : (int) $validated['level'];
+
+        if (! $isLocked && $actorLevel !== 1 && $newLevel <= $actorLevel) {
+            return back()->withErrors(['level' => 'Anti-eskalasi: target nomor level harus di bawah otoritas Anda.']);
+        }
+
+        DB::transaction(function () use ($roleLevel, $validated, $oldLevel, $newLevel) {
+            $roleLevel->update([
+                'level' => $newLevel,
+                'name' => trim($validated['name']),
+                'description' => isset($validated['description']) && trim($validated['description']) !== '' ? trim($validated['description']) : null,
+            ]);
+
+            if ($oldLevel !== $newLevel) {
+                Role::query()->where('level', $oldLevel)->update(['level' => $newLevel]);
+            }
+        });
+
+        RbacService::flushCache();
+
+        AuditLogger::log(
+            'RBAC_LEVEL_UPDATED',
+            "Level hierarki L{$oldLevel} diperbarui menjadi L{$newLevel} ({$roleLevel->name}).",
+            $actor,
+            'RoleLevel',
+            $roleLevel->id,
+            ['old_level' => $oldLevel, 'new_level' => $newLevel, 'name' => $roleLevel->name],
+            $request
+        );
+
+        return back()->with('success', "Level hierarki L{$newLevel} ({$roleLevel->name}) berhasil diperbarui.");
+    }
+
+    public function destroyLevel(Request $request, RoleLevel $roleLevel): RedirectResponse
+    {
+        if ($roleLevel->is_locked || $roleLevel->level === 1) {
+            return back()->withErrors(['level' => 'Level L1 (Otoritas Sistem Tertinggi) terkunci dan tidak boleh dihapus.']);
+        }
+
+        $actor = $request->user();
+        $actorLevel = $actor->roleLevel();
+        if ($actorLevel !== 1 && $roleLevel->level <= $actorLevel) {
+            abort(403, 'Anti-eskalasi: tidak boleh menghapus level setara atau lebih tinggi.');
+        }
+
+        $attachedCount = Role::query()->where('level', $roleLevel->level)->count();
+        if ($attachedCount > 0) {
+            return back()->withErrors(['level' => "Level L{$roleLevel->level} masih digunakan oleh {$attachedCount} peran. Pindahkan peran terlebih dahulu sebelum menghapus level ini."]);
+        }
+
+        $deletedCode = $roleLevel->level;
+        $deletedName = $roleLevel->name;
+        $deletedId = $roleLevel->id;
+        $roleLevel->delete();
+
+        RbacService::flushCache();
+
+        AuditLogger::log(
+            'RBAC_LEVEL_DELETED',
+            "Level hierarki L{$deletedCode} ({$deletedName}) dihapus oleh Admin Sistem.",
+            $actor,
+            'RoleLevel',
+            $deletedId,
+            ['level' => $deletedCode],
+            $request
+        );
+
+        return back()->with('success', "Level hierarki L{$deletedCode} ({$deletedName}) telah dihapus.");
     }
 
     public function destroy(Request $request, Role $role): RedirectResponse
     {
+        $actorLevel = $request->user()->roleLevel();
+        if ($actorLevel !== 1 && $role->level <= $actorLevel) {
+            abort(403, 'Tidak dapat menghapus peran dengan level otoritas setara atau lebih tinggi dari peran Anda.');
+        }
+
         if ($role->is_system) {
             return back()->withErrors(['role' => 'Peran bawaan sistem SRS tidak boleh dihapus.']);
         }
@@ -268,8 +462,8 @@ class RbacController extends Controller
         $role = Role::query()->findOrFail($validated['role_id']);
         $actorLevel = $actor->roleLevel();
 
-        if ($actorLevel !== 1 && $role->level <= $actorLevel) {
-            abort(403, 'Anti-eskalasi: tidak boleh menetapkan peran setara atau lebih tinggi dari otoritas Anda.');
+        if ($actorLevel !== 1 && ($user->role === 'admin_sistem' || $user->roleLevel() <= $actorLevel || $role->level <= $actorLevel)) {
+            abort(403, 'Anti-eskalasi: tidak boleh mengubah atau menetapkan peran setara maupun lebih tinggi dari otoritas Anda.');
         }
 
         $previousRole = $user->roleLabel();

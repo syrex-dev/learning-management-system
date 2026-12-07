@@ -11,6 +11,9 @@ export interface AuthUser {
     id: number;
     name: string;
     email: string;
+    personal_email?: string | null;
+    personal_email_verified_at?: string | null;
+    pending_personal_email?: string | null;
     avatar_url?: string | null;
     identifier: string;
     role: UserRole;
@@ -19,6 +22,7 @@ export interface AuthUser {
     permissions: string[];
     prodi: string | null;
     semester: number | null;
+    cohort_year?: number | null;
     sso_sub: string;
     privacy_accepted_at: string | null;
     is_active: boolean;
@@ -62,8 +66,15 @@ export interface SharedProps {
         code: string;
         name: string;
     } | null;
+    activePeriods?: Array<{
+        id: number;
+        code: string;
+        name: string;
+    }>;
+    activePeriodsCount?: number;
     quickClasses: QuickClassItem[];
     quickDeadlines?: QuickDeadlineItem[];
+    sidebarStats?: Record<string, string | number | null | undefined>;
     notifications: {
         unread_count: number;
         items: NotificationItem[];
@@ -73,6 +84,9 @@ export interface SharedProps {
         error?: string | null;
         warning?: string | null;
         dev_otp?: string | null;
+        signed_url?: string | null;
+        signed_expires_at?: string | null;
+        signed_label?: string | null;
     };
     [key: string]: unknown;
 }

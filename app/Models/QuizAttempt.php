@@ -10,6 +10,7 @@ class QuizAttempt extends Model
     protected $fillable = [
         'quiz_id',
         'student_id',
+        'attempt_number',
         'started_at',
         'expires_at',
         'submitted_at',
@@ -20,11 +21,13 @@ class QuizAttempt extends Model
         'total_score',
         'status',
         'grader_feedback',
+        'tab_switch_count',
     ];
 
     protected function casts(): array
     {
         return [
+            'attempt_number' => 'integer',
             'started_at' => 'datetime',
             'expires_at' => 'datetime',
             'submitted_at' => 'datetime',
@@ -33,6 +36,7 @@ class QuizAttempt extends Model
             'auto_score' => 'float',
             'manual_score' => 'float',
             'total_score' => 'float',
+            'tab_switch_count' => 'integer',
         ];
     }
 

@@ -19,6 +19,9 @@ class Quiz extends Model
         'is_published',
         'shuffle_questions',
         'shuffle_options',
+        'max_attempts',
+        'show_answers_after_submit',
+        'access_code',
     ];
 
     protected function casts(): array
@@ -29,6 +32,8 @@ class Quiz extends Model
             'is_published' => 'boolean',
             'shuffle_questions' => 'boolean',
             'shuffle_options' => 'boolean',
+            'max_attempts' => 'integer',
+            'show_answers_after_submit' => 'boolean',
         ];
     }
 

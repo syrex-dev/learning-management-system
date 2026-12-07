@@ -19,7 +19,7 @@ class SimpleXlsxWriter
             throw new RuntimeException('Gagal membuat berkas sementara untuk ekspor XLSX.');
         }
 
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         if ($zip->open($tempPath, ZipArchive::OVERWRITE | ZipArchive::CREATE) !== true) {
             throw new RuntimeException('Gagal menginisialisasi arsip XLSX.');
         }

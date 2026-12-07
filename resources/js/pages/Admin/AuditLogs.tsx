@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Head, router } from '@inertiajs/react';
-import { Download, Filter, ShieldCheck } from 'lucide-react';
+import { Download, RotateCcw, Search, ShieldCheck } from 'lucide-react';
 import AppShell from '@/layouts/AppShell';
-import { PageHeader, SectionCard, Select, formatDateTimeId } from '@/components/ui';
+import { PageHeader, Pagination, SectionCard, Select, formatDateTimeId } from '@/components/ui';
 
 interface Props {
     logs: Array<{
@@ -16,20 +16,62 @@ interface Props {
         ip_address: string | null;
         created_at: string;
     }>;
+    logsPagination?: {
+        current_page: number;
+        last_page: number;
+        per_page: number;
+        total: number;
+    };
     distinctActions: string[];
-    filters: { action: string; role: string };
+    canExportAuditLogs?: boolean;
+    filters: { action: string; role: string; search?: string; per_page?: number };
 }
 
-export default function AuditLogs({ logs, distinctActions, filters }: Props) {
+export default function AuditLogs({ logs, logsPagination, distinctActions, canExportAuditLogs = false, filters }: Props) {
     const [action, setAction] = useState(filters.action);
     const [role, setRole] = useState(filters.role);
+    const [search, setSearch] = useState(filters.search ?? '');
+    const isInitialMount = useRef(true);
 
-    const handleFilter = (e: React.FormEvent) => {
-        e.preventDefault();
-        router.get('/admin/audit-logs', { action, role }, { preserveState: true });
+    const page = logsPagination?.current_page ?? 1;
+    const totalPages = logsPagination?.last_page ?? 1;
+    const pageSize = logsPagination?.per_page ?? filters.per_page ?? 15;
+    const totalItems = logsPagination?.total ?? logs.length;
+
+    const syncServerFilters = (
+        nextAction: string,
+        nextRole: string,
+        nextSearch: string,
+        nextPage = 1,
+        nextPerPage = pageSize,
+    ) => {
+        router.get(
+            '/admin/audit-logs',
+            {
+                ...(nextAction ? { action: nextAction } : {}),
+                ...(nextRole ? { role: nextRole } : {}),
+                ...(nextSearch.trim() ? { search: nextSearch.trim() } : {}),
+                ...(nextPage > 1 ? { page: nextPage } : {}),
+                ...(nextPerPage !== 15 ? { per_page: nextPerPage } : {}),
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
     };
 
-    const exportUrl = `/admin/audit-logs/export?action=${encodeURIComponent(action)}&role=${encodeURIComponent(role)}`;
+    useEffect(() => {
+        if (isInitialMount.current) {
+            isInitialMount.current = false;
+            return;
+        }
+        const timer = window.setTimeout(() => {
+            syncServerFilters(action, role, search, 1, pageSize);
+        }, 250);
+        return () => window.clearTimeout(timer);
+    }, [search]);
+
+    const pagedLogs = logs;
+
+    const exportBaseUrl = `/admin/audit-logs/export?action=${encodeURIComponent(action)}&role=${encodeURIComponent(role)}&search=${encodeURIComponent(search.trim())}`;
 
     return (
         <AppShell>
@@ -41,31 +83,81 @@ export default function AuditLogs({ logs, distinctActions, filters }: Props) {
                         { label: 'Beranda', href: '/dashboard' },
                         { label: 'Catatan Aktivitas' },
                     ]}
-                    eyebrow="Keamanan & Tata Kelola Sistem"
-                    title="Log Audit Sistem (Append-Only)"
-                    description="Rekaman kronologis autentikasi SSO, validasi RPS, publikasi nilai, ekspor data, serta kepatuhan UU PDP yang tidak dapat diubah."
+                    title="Log Audit Sistem"
+                    description="Jejak kronologis permanen seluruh peristiwa keamanan, perubahan nilai, validasi RPS, dan tata kelola akun."
                     actions={
                         <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 font-mono text-[11px] text-[var(--success)]">
-                                <ShieldCheck className="h-4 w-4" />
+                            <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--success)]">
+                                <ShieldCheck className="h-3.5 w-3.5" />
                                 Terkunci Permanen
                             </span>
-                            <a
-                                href={exportUrl}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
-                            >
-                                <Download className="h-3.5 w-3.5" />
-                                Ekspor Log CSV
-                            </a>
+                            {canExportAuditLogs && (
+                                <>
+                                    <a
+                                        href={`${exportBaseUrl}&format=csv`}
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent-fg)]"
+                                    >
+                                        <Download className="h-3.5 w-3.5" />
+                                        Ekspor CSV
+                                    </a>
+                                    <a
+                                        href={`${exportBaseUrl}&format=xlsx`}
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
+                                    >
+                                        <Download className="h-3.5 w-3.5" />
+                                        Ekspor XLSX
+                                    </a>
+                                </>
+                            )}
                         </div>
                     }
                 />
 
-                <SectionCard title="Filter Jejak Aktivitas">
-                    <form onSubmit={handleFilter} className="grid gap-3 sm:grid-cols-3">
+                <SectionCard
+                    title="Filter Jejak Aktivitas"
+                    subtitle="Pencarian dan filter diterapkan secara otomatis tanpa perlu menekan Enter"
+                    action={
+                        action || role || search ? (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setAction('');
+                                    setRole('');
+                                    setSearch('');
+                                    syncServerFilters('', '', '', 1, pageSize);
+                                }}
+                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text-2)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                            >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                Reset Filter
+                            </button>
+                        ) : null
+                    }
+                >
+                    <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="relative">
+                            <Search className="pointer-events-none absolute top-3 left-3 h-3.5 w-3.5 text-[var(--text-3)]" />
+                            <input
+                                type="search"
+                                value={search}
+                                onChange={(e) => {
+                                    setSearch(e.target.value);
+                                }}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') e.preventDefault();
+                                }}
+                                placeholder="Cari aktor, ringkasan, aksi, atau IP..."
+                                className="h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] pr-3 pl-8.5 text-xs"
+                            />
+                        </div>
+
                         <Select
                             value={action}
-                            onChange={(e) => setAction(e.target.value)}
+                            onChange={(e) => {
+                                const nextAction = e.target.value;
+                                setAction(nextAction);
+                                syncServerFilters(nextAction, role, search, 1, pageSize);
+                            }}
                             className="h-10 w-full font-mono"
                         >
                             <option value="">Semua Jenis Aksi</option>
@@ -78,7 +170,11 @@ export default function AuditLogs({ logs, distinctActions, filters }: Props) {
 
                         <Select
                             value={role}
-                            onChange={(e) => setRole(e.target.value)}
+                            onChange={(e) => {
+                                const nextRole = e.target.value;
+                                setRole(nextRole);
+                                syncServerFilters(action, nextRole, search, 1, pageSize);
+                            }}
                             className="h-10 w-full"
                         >
                             <option value="">Semua Peran Aktor</option>
@@ -89,24 +185,22 @@ export default function AuditLogs({ logs, distinctActions, filters }: Props) {
                             <option value="admin_akademik">Admin Akademik</option>
                             <option value="admin_sistem">Admin Sistem</option>
                         </Select>
-
-                        <button
-                            type="submit"
-                            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-medium text-white"
-                        >
-                            <Filter className="h-3.5 w-3.5" />
-                            Terapkan Filter
-                        </button>
-                    </form>
+                    </div>
                 </SectionCard>
 
-                <SectionCard title={`Daftar Peristiwa Audit (${logs.length})`}>
+                <SectionCard title={`Daftar Peristiwa Audit (${totalItems} catatan)`}>
+                    {pagedLogs.length === 0 ? (
+                        <div className="py-8 text-center text-xs text-[var(--text-3)]">
+                            Tidak ada catatan audit yang sesuai dengan pencarian atau filter.
+                        </div>
+                    ) : (
+                        <>
                     {/* Mobile Compact Audit Timeline */}
                     <div className="space-y-2.5 md:hidden">
-                        {logs.map((l) => (
+                        {pagedLogs.map((l) => (
                             <div key={l.id} className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <span className="rounded bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
+                                    <span className="rounded bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-fg)]">
                                         {l.action}
                                     </span>
                                     <span className="font-mono text-[10.5px] text-[var(--text-3)]">
@@ -137,13 +231,13 @@ export default function AuditLogs({ logs, distinctActions, filters }: Props) {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-[var(--border)]">
-                                {logs.map((l) => (
+                                {pagedLogs.map((l) => (
                                     <tr key={l.id}>
                                         <td className="py-2.5 pr-3 font-mono text-[11px] whitespace-nowrap text-[var(--text-3)]">
                                             {formatDateTimeId(l.created_at)}
                                         </td>
                                         <td className="py-2.5 pr-3">
-                                            <span className="rounded bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
+                                            <span className="rounded bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-fg)]">
                                                 {l.action}
                                             </span>
                                         </td>
@@ -159,6 +253,19 @@ export default function AuditLogs({ logs, distinctActions, filters }: Props) {
                             </tbody>
                         </table>
                     </div>
+
+                    <Pagination
+                        page={page}
+                        totalPages={totalPages}
+                        totalItems={totalItems}
+                        pageSize={pageSize}
+                        onPageChange={(nextPage) => syncServerFilters(action, role, search, nextPage, pageSize)}
+                        onPageSizeChange={(nextSize) => syncServerFilters(action, role, search, 1, nextSize)}
+                        pageSizeOptions={[15, 30, 50, 100]}
+                        itemLabel="log"
+                    />
+                        </>
+                    )}
                 </SectionCard>
             </div>
         </AppShell>

@@ -9,6 +9,17 @@ class AuditLog extends Model
 {
     public $timestamps = false;
 
+    protected static function booted(): void
+    {
+        static::updating(function (): void {
+            throw new \LogicException('Log audit bersifat append-only (immutable) dan tidak boleh diubah.');
+        });
+
+        static::deleting(function (): void {
+            throw new \LogicException('Log audit bersifat append-only (immutable) dan tidak boleh dihapus.');
+        });
+    }
+
     protected $fillable = [
         'actor_id',
         'actor_identifier',

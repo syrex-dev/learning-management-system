@@ -1,0 +1,57 @@
+name: LMS CI Quality Gate
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  backend-and-frontend:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_sqlite, pdo_pgsql, zip, intl, mbstring, bcmath
+          coverage: pcov
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Install NPM dependencies
+        run: npm ci
+
+      - name: Laravel Pint code style check
+        run: vendor/bin/pint --test
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Verify PWA assets and Vite production build
+        run: |
+          test -f public/sw.js
+          test -f public/icon.svg
+          test -f public/manifest.webmanifest
+          npm run build
+
+      - name: Prepare environment and run PHPUnit test suite with coverage summary
+        env:
+          APP_KEY: base64:sjDXUxTS+e1txojJ9n1ahMyYk9fGipHOx5ULchnZYbE=
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ':memory:'
+        run: |
+          cp .env.example .env
+          vendor/bin/phpunit --testdox --coverage-text --colors=never
+

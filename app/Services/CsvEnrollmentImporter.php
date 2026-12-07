@@ -15,9 +15,10 @@ class CsvEnrollmentImporter
      *
      * @return array{total: int, imported: int, skipped: int, failed: int, rows: array<int, array<string, mixed>>}
      */
-    public static function import(string $rawCsv): array
+    public static function import(string $rawCsv, string $defaultClassCode = ''): array
     {
-        $lines = preg_split('/\r\n|\r|\n/', trim($rawCsv)) ?: [];
+        $cleanCsv = preg_replace('/^\xEF\xBB\xBF/', '', trim($rawCsv)) ?? trim($rawCsv);
+        $lines = preg_split('/\r\n|\r|\n/', $cleanCsv) ?: [];
         $report = [
             'total' => 0,
             'imported' => 0,
@@ -26,20 +27,31 @@ class CsvEnrollmentImporter
             'rows' => [],
         ];
 
+        $delimiter = ',';
+        $fallbackClass = trim($defaultClassCode);
+        /** @var array<int, CourseClass> $touchedClasses */
+        $touchedClasses = [];
+
         foreach ($lines as $index => $line) {
             $trimmed = trim($line);
             if ($trimmed === '') {
                 continue;
             }
 
-            $cols = array_map('trim', str_getcsv($trimmed));
-            if ($index === 0 && strtolower($cols[0] ?? '') === 'nim') {
+            if ($index === 0) {
+                $delimiter = substr_count($trimmed, ';') > substr_count($trimmed, ',') ? ';' : ',';
+            }
+
+            $cols = array_map('trim', str_getcsv($trimmed, $delimiter));
+            if ($index === 0 && in_array(strtolower($cols[0] ?? ''), ['nim', 'identifier', 'npm'], true)) {
                 continue;
             }
 
             $report['total']++;
             $nim = $cols[0] ?? '';
-            $classCode = count($cols) >= 3 ? ($cols[2] ?? '') : ($cols[1] ?? '');
+            $classCode = count($cols) >= 3
+                ? ($cols[2] ?: $fallbackClass)
+                : (($cols[1] ?? '') !== '' ? $cols[1] : $fallbackClass);
             $lineNumber = $index + 1;
 
             if ($nim === '' || $classCode === '') {
@@ -51,6 +63,7 @@ class CsvEnrollmentImporter
                     'status' => 'gagal',
                     'message' => 'Format kolom tidak lengkap (wajib: nim,kode_kelas).',
                 ];
+
                 continue;
             }
 
@@ -69,6 +82,7 @@ class CsvEnrollmentImporter
                     'status' => 'gagal',
                     'message' => 'NIM mahasiswa tidak ditemukan atau akun nonaktif.',
                 ];
+
                 continue;
             }
 
@@ -86,6 +100,7 @@ class CsvEnrollmentImporter
                     'status' => 'gagal',
                     'message' => 'Kode kelas tidak ditemukan atau kelas dinonaktifkan.',
                 ];
+
                 continue;
             }
 
@@ -103,6 +118,7 @@ class CsvEnrollmentImporter
                     'status' => 'duplikat',
                     'message' => "{$student->name} sudah terdaftar aktif di {$courseClass->code}.",
                 ];
+
                 continue;
             }
 
@@ -113,8 +129,9 @@ class CsvEnrollmentImporter
 
             Grade::query()->firstOrCreate(
                 ['class_id' => $courseClass->id, 'student_id' => $student->id],
-                ['presensi_score' => 100, 'final_score' => 10, 'letter_grade' => 'E']
+                ['presensi_score' => 100, 'final_score' => 0, 'letter_grade' => 'E']
             );
+            $touchedClasses[$courseClass->id] = $courseClass;
 
             $report['imported']++;
             $report['rows'][] = [
@@ -124,6 +141,10 @@ class CsvEnrollmentImporter
                 'status' => 'berhasil',
                 'message' => "{$student->name} berhasil didaftarkan ke {$courseClass->code}.",
             ];
+        }
+
+        foreach ($touchedClasses as $affectedClass) {
+            GradeCalculator::recalculateClass($affectedClass);
         }
 
         return $report;

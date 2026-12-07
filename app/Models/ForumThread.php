@@ -8,11 +8,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ForumThread extends Model
 {
-    protected $fillable = ['class_id', 'author_id', 'title', 'body', 'is_pinned'];
+    protected $fillable = ['class_id', 'author_id', 'title', 'body', 'is_pinned', 'is_locked'];
 
     protected function casts(): array
     {
-        return ['is_pinned' => 'boolean'];
+        return [
+            'is_pinned' => 'boolean',
+            'is_locked' => 'boolean',
+        ];
     }
 
     public function courseClass(): BelongsTo

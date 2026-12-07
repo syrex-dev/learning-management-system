@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Submission extends Model
 {
@@ -21,6 +22,7 @@ class Submission extends Model
         'feedback',
         'graded_by',
         'graded_at',
+        'is_grade_published',
     ];
 
     protected function casts(): array
@@ -30,6 +32,7 @@ class Submission extends Model
             'graded_at' => 'datetime',
             'rubric_scores' => 'array',
             'score' => 'float',
+            'is_grade_published' => 'boolean',
         ];
     }
 
@@ -46,5 +49,10 @@ class Submission extends Model
     public function grader(): BelongsTo
     {
         return $this->belongsTo(User::class, 'graded_by');
+    }
+
+    public function versions(): HasMany
+    {
+        return $this->hasMany(SubmissionVersion::class)->orderByDesc('attempt_number');
     }
 }

@@ -24,4 +24,9 @@ class Course extends Model
     {
         return $this->hasMany(CourseClass::class, 'course_id');
     }
+
+    public function questionBank(): HasMany
+    {
+        return $this->hasMany(CourseQuestionBank::class, 'course_id');
+    }
 }

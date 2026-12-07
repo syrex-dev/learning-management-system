@@ -4,8 +4,10 @@ namespace App\Services;
 
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\RoleLevel;
 use App\Models\User;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 
 class RbacService
 {
@@ -52,9 +54,11 @@ class RbacService
             ['name' => 'advising.view', 'label' => 'Lihat Mahasiswa Bimbingan', 'module' => 'Perwalian & Kalender', 'action' => 'view', 'description' => 'Memantau mahasiswa perwalian dan risiko akademik.'],
             ['name' => 'advising.manage', 'label' => 'Catat Tindak Lanjut PA', 'module' => 'Perwalian & Kalender', 'action' => 'create', 'description' => 'Menulis catatan bimbingan akademik mahasiswa.'],
 
-            ['name' => 'academic.view', 'label' => 'Lihat Master Akademik', 'module' => 'Master Akademik & Impor CSV', 'action' => 'view', 'description' => 'Melihat periode aktif, katalog MK, dan kelas.'],
-            ['name' => 'academic.manage', 'label' => 'Kelola Periode, Kelas & Skala', 'module' => 'Master Akademik & Impor CSV', 'action' => 'update', 'description' => 'Mengaktifkan periode, membuka kelas, soft-disable MK, dan ubah skala A-E.'],
-            ['name' => 'enrollment.import', 'label' => 'Impor CSV Enrollment', 'module' => 'Master Akademik & Impor CSV', 'action' => 'import', 'description' => 'Menjalankan impor massal peserta kelas via CSV.'],
+            ['name' => 'academic.view', 'label' => 'Lihat Master Akademik', 'module' => 'Master Akademik & Impor CSV', 'action' => 'view', 'description' => 'Melihat periode aktif, katalog MK, dosen, dan kelas.'],
+            ['name' => 'academic.manage', 'label' => 'Kelola Periode, Prodi, MK, Kelas & Skala', 'module' => 'Master Akademik & Impor CSV', 'action' => 'update', 'description' => 'Mengelola periode, program studi, mata kuliah, kelas, kalender, dan skala huruf mutu.'],
+            ['name' => 'academic.lecturers', 'label' => 'Kelola Data Dosen & Pengampu', 'module' => 'Master Akademik & Impor CSV', 'action' => 'manage', 'description' => 'Menambah, menyunting, dan mengatur status aktif dosen pengampu, dosen PA, serta kaprodi.'],
+            ['name' => 'enrollment.import', 'label' => 'Impor Mahasiswa & Peserta Kelas CSV', 'module' => 'Master Akademik & Impor CSV', 'action' => 'import', 'description' => 'Mengimpor akun/biodata mahasiswa baru serta pendaftaran massal peserta kelas via CSV.'],
+            ['name' => 'students.export', 'label' => 'Ekspor Data Mahasiswa Terfilter (XLSX/CSV)', 'module' => 'Master Akademik & Impor CSV', 'action' => 'export', 'description' => 'Menyaring dan mengunduh direktori mahasiswa keseluruhan, per prodi, atau per kelas dalam format XLSX/CSV.'],
 
             ['name' => 'audit.view', 'label' => 'Lihat Log Audit Immutable', 'module' => 'Audit Log & Kepatuhan UU PDP', 'action' => 'view', 'description' => 'Menelusuri jejak audit keamanan append-only.'],
             ['name' => 'audit.export', 'label' => 'Ekspor Log Audit CSV', 'module' => 'Audit Log & Kepatuhan UU PDP', 'action' => 'export', 'description' => 'Mengunduh rekaman audit log sebagai CSV.'],
@@ -92,7 +96,7 @@ class RbacService
                     'rps.view', 'assignments.view', 'assignments.create', 'assignments.grade',
                     'quizzes.view', 'quizzes.grade', 'attendance.view', 'attendance.manage', 'attendance.export',
                     'grades.view', 'grades.update', 'grades.export', 'advising.view',
-                    'academic.view', 'academic.manage', 'enrollment.import',
+                    'academic.view', 'academic.manage', 'academic.lecturers', 'enrollment.import', 'students.export',
                     'audit.view', 'privacy.view',
                 ],
             ],
@@ -152,8 +156,66 @@ class RbacService
         ];
     }
 
-    public static function syncCatalogAndPresets(): void
+    /**
+     * Definisi default level hierarki RBAC (1 = otoritas tertinggi).
+     *
+     * @return array<int, array{name: string, description: string, is_locked: bool}>
+     */
+    public static function defaultLevels(): array
     {
+        return [
+            1 => [
+                'name' => 'Otoritas Sistem Tertinggi',
+                'description' => 'Kendali penuh RBAC, keamanan akun, Audit Log immutable, dan kepatuhan UU PDP.',
+                'is_locked' => true,
+            ],
+            2 => [
+                'name' => 'Pengelola Akademik',
+                'description' => 'Operasional periode akademik, program studi, kurikulum, kelas, dan data mahasiswa.',
+                'is_locked' => false,
+            ],
+            3 => [
+                'name' => 'Pimpinan Program Studi',
+                'description' => 'Validasi kelengkapan RPS 16 sesi & bobot penilaian serta supervisi prodi.',
+                'is_locked' => false,
+            ],
+            4 => [
+                'name' => 'Pembimbing Akademik',
+                'description' => 'Pemantauan kemajuan studi & perwalian mahasiswa sekaligus pengampu kelas.',
+                'is_locked' => false,
+            ],
+            5 => [
+                'name' => 'Tenaga Pengajar',
+                'description' => 'Pelaksanaan perkuliahan 16 sesi, tugas, kuis, presensi, dan buku nilai.',
+                'is_locked' => false,
+            ],
+            6 => [
+                'name' => 'Peserta Didik',
+                'description' => 'Mahasiswa aktif yang mengikuti perkuliahan, evaluasi, presensi, dan nilai.',
+                'is_locked' => false,
+            ],
+        ];
+    }
+
+    public static function syncCatalogAndPresets(bool $resetPresets = false): void
+    {
+        $hasLevelsTable = Schema::hasTable('role_levels');
+        if ($hasLevelsTable) {
+            foreach (self::defaultLevels() as $levelNum => $meta) {
+                $existingLevel = RoleLevel::query()->where('level', $levelNum)->first();
+                if (! $existingLevel) {
+                    RoleLevel::query()->create([
+                        'level' => $levelNum,
+                        'name' => $meta['name'],
+                        'description' => $meta['description'],
+                        'is_locked' => $meta['is_locked'],
+                    ]);
+                } elseif ($resetPresets) {
+                    $existingLevel->update($meta);
+                }
+            }
+        }
+
         $permIdsByName = [];
         foreach (self::catalog() as $item) {
             $perm = Permission::query()->updateOrCreate(
@@ -169,15 +231,26 @@ class RbacService
         }
 
         foreach (self::presets() as $slug => $preset) {
-            $role = Role::query()->updateOrCreate(
-                ['slug' => $slug],
-                [
+            $role = Role::query()->where('slug', $slug)->first();
+            $wasNew = false;
+
+            if (! $role) {
+                $role = Role::query()->create([
+                    'slug' => $slug,
                     'name' => $preset['name'],
                     'description' => $preset['description'],
                     'level' => $preset['level'],
                     'is_system' => true,
-                ]
-            );
+                ]);
+                $wasNew = true;
+            } elseif ($resetPresets) {
+                $role->update([
+                    'name' => $preset['name'],
+                    'description' => $preset['description'],
+                    'level' => $preset['level'],
+                    'is_system' => true,
+                ]);
+            }
 
             $permIds = collect($preset['permissions'])
                 ->map(fn (string $name) => $permIdsByName[$name] ?? null)
@@ -185,9 +258,21 @@ class RbacService
                 ->values()
                 ->all();
 
-            // Only initialize preset permissions if newly created OR admin_sistem always gets all
-            if ($role->wasRecentlyCreated || $slug === 'admin_sistem') {
+            if ($wasNew || $slug === 'admin_sistem') {
                 $role->permissions()->sync($permIds);
+            }
+        }
+
+        if ($hasLevelsTable) {
+            foreach (Role::query()->get(['level', 'name', 'description']) as $roleRow) {
+                RoleLevel::query()->firstOrCreate(
+                    ['level' => $roleRow->level],
+                    [
+                        'name' => $roleRow->name,
+                        'description' => $roleRow->description,
+                        'is_locked' => $roleRow->level === 1,
+                    ]
+                );
             }
         }
 
@@ -266,24 +351,59 @@ class RbacService
         }
 
         $matrix = self::matrix();
-        if (isset($matrix[$user->role])) {
-            return $matrix[$user->role]['permissions'];
+        $entry = $matrix[$user->role] ?? null;
+
+        if (! $entry && $user->role_id) {
+            $role = Role::query()->with('permissions:id,name')->find($user->role_id);
+            if ($role) {
+                return $role->isHighestAuthority()
+                    ? array_column(self::catalog(), 'name')
+                    : $role->permissions->pluck('name')->values()->all();
+            }
         }
 
-        return [];
+        if (! $entry) {
+            return [];
+        }
+
+        if ($entry['level'] === 1) {
+            return array_column(self::catalog(), 'name');
+        }
+
+        return $entry['permissions'];
     }
 
     public static function roleLevelForUser(User $user): int
     {
         $matrix = self::matrix();
+        if (isset($matrix[$user->role]['level'])) {
+            return (int) $matrix[$user->role]['level'];
+        }
 
-        return $matrix[$user->role]['level'] ?? 99;
+        if ($user->role_id) {
+            $role = Role::query()->find($user->role_id);
+            if ($role) {
+                return (int) $role->level;
+            }
+        }
+
+        return 99;
     }
 
     public static function roleLabelForUser(User $user): string
     {
         $matrix = self::matrix();
+        if (isset($matrix[$user->role]['name'])) {
+            return (string) $matrix[$user->role]['name'];
+        }
 
-        return $matrix[$user->role]['name'] ?? ucfirst(str_replace('_', ' ', (string) $user->role));
+        if ($user->role_id) {
+            $role = Role::query()->find($user->role_id);
+            if ($role) {
+                return (string) $role->name;
+            }
+        }
+
+        return ucfirst(str_replace('_', ' ', (string) $user->role));
     }
 }

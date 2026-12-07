@@ -1,0 +1,23 @@
+{
+  "name": "PANDU - Politeknik Mardira Indonesia LMS",
+  "short_name": "PANDU LMS",
+  "description": "Pembelajaran, Asesmen & Diskusi Terpadu Politeknik Mardira Indonesia",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#0c0d10",
+  "theme_color": "#1d4ed8",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    }
+  ]
+}

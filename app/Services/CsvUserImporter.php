@@ -14,7 +14,7 @@ class CsvUserImporter
      *
      * @return array{total: int, imported: int, skipped: int, failed: int, rows: array<int, array<string, mixed>>}
      */
-    public static function import(string $rawCsv): array
+    public static function import(string $rawCsv, ?User $actor = null): array
     {
         $lines = preg_split('/\r\n|\r|\n/', trim($rawCsv)) ?: [];
         $report = [
@@ -56,6 +56,7 @@ class CsvUserImporter
                     'status' => 'gagal',
                     'message' => 'Kolom identifier dan nama wajib diisi.',
                 ];
+
                 continue;
             }
 
@@ -69,6 +70,20 @@ class CsvUserImporter
                     'status' => 'gagal',
                     'message' => "Peran '{$roleSlug}' tidak terdaftar di katalog RBAC.",
                 ];
+
+                continue;
+            }
+
+            if ($actor && $actor->roleLevel() !== 1 && ($roleModel->slug === 'admin_sistem' || $roleModel->level <= $actor->roleLevel())) {
+                $report['failed']++;
+                $report['rows'][] = [
+                    'line' => $lineNumber,
+                    'identifier' => $identifier,
+                    'name' => $name,
+                    'status' => 'gagal',
+                    'message' => "Anti-eskalasi: Anda tidak berwenang membuat akun dengan peran '{$roleModel->name}'.",
+                ];
+
                 continue;
             }
 
@@ -86,6 +101,7 @@ class CsvUserImporter
                     'status' => 'duplikat',
                     'message' => 'Akun dengan identifier atau email tersebut sudah terdaftar.',
                 ];
+
                 continue;
             }
 

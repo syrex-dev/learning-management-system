@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\AcademicEvent;
+use App\Models\AcademicEventCategory;
 use App\Models\AcademicPeriod;
 use App\Models\AdvisingNote;
 use App\Models\Announcement;
@@ -25,6 +26,8 @@ use App\Models\Quiz;
 use App\Models\QuizAttempt;
 use App\Models\QuizQuestion;
 use App\Models\Rps;
+use App\Models\SessionPoll;
+use App\Models\SessionPollVote;
 use App\Models\SessionProgress;
 use App\Models\Submission;
 use App\Models\User;
@@ -32,11 +35,19 @@ use App\Models\UserNotification;
 use App\Services\GradeCalculator;
 use App\Services\RbacService;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 class DatabaseSeeder extends Seeder
 {
     public function run(): void
+    {
+        DB::transaction(function (): void {
+            $this->seedAll();
+        });
+    }
+
+    private function seedAll(): void
     {
         $password = Hash::make('poltekmi2026');
         $now = now();
@@ -67,6 +78,28 @@ class DatabaseSeeder extends Seeder
             'password' => $password,
         ]);
 
+        $kaprodiTrm = User::query()->create([
+            'sso_sub' => 'oidc-kaprodi-0408058104',
+            'identifier' => '0408058104',
+            'name' => 'Dr. Maya Kartika, M.Ds.',
+            'email' => 'maya.kartika@poltekmi.ac.id',
+            'role' => 'kaprodi',
+            'prodi' => 'D4 Teknologi Rekayasa Multimedia',
+            'privacy_accepted_at' => $now->copy()->subDays(14),
+            'password' => $password,
+        ]);
+
+        $kaprodiBd = User::query()->create([
+            'sso_sub' => 'oidc-kaprodi-0419118405',
+            'identifier' => '0419118405',
+            'name' => 'Reza Mahendra, S.E., M.M.',
+            'email' => 'reza.mahendra@poltekmi.ac.id',
+            'role' => 'kaprodi',
+            'prodi' => 'D4 Bisnis Digital',
+            'privacy_accepted_at' => $now->copy()->subDays(14),
+            'password' => $password,
+        ]);
+
         $dosen = User::query()->create([
             'sso_sub' => 'oidc-dosen-0415088501',
             'identifier' => '0415088501',
@@ -85,6 +118,28 @@ class DatabaseSeeder extends Seeder
             'email' => 'siti.rahmawati@poltekmi.ac.id',
             'role' => 'dosen_pa',
             'prodi' => 'D4 Teknologi Rekayasa Perangkat Lunak',
+            'privacy_accepted_at' => $now->copy()->subDays(11),
+            'password' => $password,
+        ]);
+
+        $dosenPaTrm = User::query()->create([
+            'sso_sub' => 'oidc-pa-0422078606',
+            'identifier' => '0422078606',
+            'name' => 'Dr. Arif Hidayat, M.Kom.',
+            'email' => 'arif.hidayat@poltekmi.ac.id',
+            'role' => 'dosen_pa',
+            'prodi' => 'D4 Teknologi Rekayasa Multimedia',
+            'privacy_accepted_at' => $now->copy()->subDays(11),
+            'password' => $password,
+        ]);
+
+        $dosenPaBd = User::query()->create([
+            'sso_sub' => 'oidc-pa-0427048807',
+            'identifier' => '0427048807',
+            'name' => 'Lestari Dewi, S.M., M.B.A.',
+            'email' => 'lestari.dewi@poltekmi.ac.id',
+            'role' => 'dosen_pa',
+            'prodi' => 'D4 Bisnis Digital',
             'privacy_accepted_at' => $now->copy()->subDays(11),
             'password' => $password,
         ]);
@@ -111,6 +166,7 @@ class DatabaseSeeder extends Seeder
             'password' => $password,
         ]);
 
+        // Mahasiswa Inti (Angkatan 2023 & 2024 TRPL)
         $mhs1 = User::query()->create([
             'sso_sub' => 'oidc-mhs-2301010011',
             'identifier' => '2301010011',
@@ -118,7 +174,14 @@ class DatabaseSeeder extends Seeder
             'email' => '2301010011@poltekmi.ac.id',
             'role' => 'mahasiswa',
             'prodi' => 'D4 Teknologi Rekayasa Perangkat Lunak',
-            'semester' => 4,
+            'semester' => 6,
+            'cohort_year' => 2023,
+            'gender' => 'L',
+            'phone' => '081223010011',
+            'city' => 'Bandung',
+            'district' => 'Sukasari',
+            'village' => 'Sukarasa',
+            'address' => 'Jl. Sukajadi No. 114, Sukarasa, Sukasari, Bandung',
             'advisor_id' => $dosenPa->id,
             'privacy_accepted_at' => $now->copy()->subDays(9),
             'password' => $password,
@@ -131,7 +194,14 @@ class DatabaseSeeder extends Seeder
             'email' => '2301010012@poltekmi.ac.id',
             'role' => 'mahasiswa',
             'prodi' => 'D4 Teknologi Rekayasa Perangkat Lunak',
-            'semester' => 4,
+            'semester' => 6,
+            'cohort_year' => 2023,
+            'gender' => 'P',
+            'phone' => '081223010012',
+            'city' => 'Cimahi',
+            'district' => 'Cimahi Tengah',
+            'village' => 'Karangmekar',
+            'address' => 'Jl. Amir Machmud No. 48, Karangmekar, Cimahi Tengah, Cimahi',
             'advisor_id' => $dosenPa->id,
             'privacy_accepted_at' => $now->copy()->subDays(9),
             'password' => $password,
@@ -144,13 +214,20 @@ class DatabaseSeeder extends Seeder
             'email' => '2301010013@poltekmi.ac.id',
             'role' => 'mahasiswa',
             'prodi' => 'D4 Teknologi Rekayasa Perangkat Lunak',
-            'semester' => 4,
+            'semester' => 6,
+            'cohort_year' => 2023,
+            'gender' => 'L',
+            'phone' => '081223010013',
+            'city' => 'Bekasi',
+            'district' => 'Bekasi Selatan',
+            'village' => 'Kayuringin Jaya',
+            'address' => 'Jl. Ahmad Yani No. 27, Kayuringin Jaya, Bekasi Selatan, Bekasi',
             'advisor_id' => $dosenPa->id,
             'privacy_accepted_at' => $now->copy()->subDays(8),
             'password' => $password,
         ]);
 
-        // Fresh student without UU PDP consent yet (for demoing L-03 Privacy Notice flow)
+        // Fresh student provisioned by Admin (must change initial password -> UU PDP consent before dashboard)
         $mhsBaru = User::query()->create([
             'sso_sub' => 'oidc-mhs-2401010099',
             'identifier' => '2401010099',
@@ -158,20 +235,89 @@ class DatabaseSeeder extends Seeder
             'email' => '2401010099@poltekmi.ac.id',
             'role' => 'mahasiswa',
             'prodi' => 'D4 Teknologi Rekayasa Perangkat Lunak',
-            'semester' => 2,
+            'semester' => 4,
+            'cohort_year' => 2024,
+            'gender' => 'P',
+            'phone' => '081224010099',
+            'city' => 'Bandung',
+            'district' => 'Coblong',
+            'village' => 'Cipaganti',
+            'address' => 'Jl. Cihampelas No. 89, Cipaganti, Coblong, Bandung',
             'advisor_id' => $dosenPa->id,
+            'must_change_password' => true,
+            'initial_password_expires_at' => $now->copy()->addDays(14),
             'privacy_accepted_at' => null,
-            'password' => $password,
+            'password' => Hash::make('2401010099'),
         ]);
 
-        // 3. Period & Programs
-        $periodPrev = AcademicPeriod::query()->create([
-            'code' => '20251',
-            'name' => '2025/2026 Ganjil',
-            'start_date' => '2025-09-01',
-            'end_date' => '2026-01-24',
-            'is_active' => false,
-        ]);
+        // Simulasi Mahasiswa Lintas 4 Angkatan (2023-2026) x 3 Program Studi (TRPL, TRM, BD)
+        $cohortBlueprints = [
+            // TRPL (Angkatan 2024, 2025, 2026 (melengkapi 2023 yang sudah ada))
+            ['2401010014', 'Bagas Pratama', 'D4 Teknologi Rekayasa Perangkat Lunak', 4, $dosenPa->id, 'trpl', 2024, 'L', 'Jakarta Selatan', 'Mampang Prapatan', 'Bangka', 'Jl. Kemang Raya No. 15, Bangka, Mampang Prapatan, Jakarta Selatan', '081224010014'],
+            ['2401010015', 'Intan Permata Sari', 'D4 Teknologi Rekayasa Perangkat Lunak', 4, $dosenPa->id, 'trpl', 2024, 'P', 'Sleman', 'Depok', 'Caturtunggal', 'Jl. Kaliurang KM 6, Caturtunggal, Depok, Sleman', '081224010015'],
+            ['2501010016', 'Raka Ramadhan', 'D4 Teknologi Rekayasa Perangkat Lunak', 2, $dosenPa->id, 'trpl', 2025, 'L', 'Bandung', 'Lengkong', 'Turangga', 'Jl. Buah Batu No. 212, Turangga, Lengkong, Bandung', '081225010016'],
+            ['2501010017', 'Salsabila Azzahra', 'D4 Teknologi Rekayasa Perangkat Lunak', 2, $dosenPa->id, 'trpl', 2025, 'P', 'Bogor', 'Bogor Tengah', 'Babakan', 'Jl. Pajajaran No. 54, Babakan, Bogor Tengah, Bogor', '081225010017'],
+            ['2601010018', 'Gibran Alfarizi', 'D4 Teknologi Rekayasa Perangkat Lunak', 1, $dosenPa->id, 'trpl', 2026, 'L', 'Depok', 'Beji', 'Pondok Cina', 'Jl. Margonda Raya No. 180, Pondok Cina, Beji, Depok', '081226010018'],
+            ['2601010019', 'Nayla Khairunnisa', 'D4 Teknologi Rekayasa Perangkat Lunak', 1, $dosenPa->id, 'trpl', 2026, 'P', 'Tangerang', 'Tangerang', 'Sukarasa', 'Jl. Jenderal Sudirman No. 33, Sukarasa, Tangerang', '081226010019'],
+
+            // Teknologi Rekayasa Multimedia (Angkatan 2023 - 2026)
+            ['2302010001', 'Kevin Wijaya', 'D4 Teknologi Rekayasa Multimedia', 6, $dosenPaTrm->id, 'trm', 2023, 'L', 'Surabaya', 'Dukuh Pakis', 'Dukuh Kupang', 'Jl. Darmo Permai No. 72, Dukuh Kupang, Dukuh Pakis, Surabaya', '081323020001'],
+            ['2302010002', 'Tiara Anindita', 'D4 Teknologi Rekayasa Multimedia', 6, $dosenPaTrm->id, 'trm', 2023, 'P', 'Bandung', 'Cimenyan', 'Ciburial', 'Jl. Dago Pakar Barat No. 19, Ciburial, Cimenyan, Bandung', '081323020002'],
+            ['2402010003', 'Dimas Prasetyo', 'D4 Teknologi Rekayasa Multimedia', 4, $dosenPaTrm->id, 'trm', 2024, 'L', 'Semarang', 'Semarang Tengah', 'Pandansari', 'Jl. Pandanaran No. 91, Pandansari, Semarang Tengah, Semarang', '081324020003'],
+            ['2402010004', 'Aulia Rahma', 'D4 Teknologi Rekayasa Multimedia', 4, $dosenPaTrm->id, 'trm', 2024, 'P', 'Cimahi', 'Cimahi Utara', 'Cibabat', 'Jl. Cihanjuang No. 105, Cibabat, Cimahi Utara, Cimahi', '081324020004'],
+            ['2502010005', 'Zaki Kurnia', 'D4 Teknologi Rekayasa Multimedia', 2, $dosenPaTrm->id, 'trm', 2025, 'L', 'Malang', 'Lowokwaru', 'Mojolangu', 'Jl. Soekarno-Hatta No. 44, Mojolangu, Lowokwaru, Malang', '081325020005'],
+            ['2502010006', 'Citra Lestari', 'D4 Teknologi Rekayasa Multimedia', 2, $dosenPaTrm->id, 'trm', 2025, 'P', 'Bandung', 'Cidadap', 'Hegarmanah', 'Jl. Setiabudi No. 166, Hegarmanah, Cidadap, Bandung', '081325020006'],
+            ['2602010007', 'Farhan Maulana', 'D4 Teknologi Rekayasa Multimedia', 1, $dosenPaTrm->id, 'trm', 2026, 'L', 'Bekasi', 'Bekasi Barat', 'Kranji', 'Jl. Kalimalang No. 63, Kranji, Bekasi Barat, Bekasi', '081326020007'],
+            ['2602010008', 'Keisha Putri', 'D4 Teknologi Rekayasa Multimedia', 1, $dosenPaTrm->id, 'trm', 2026, 'P', 'Jakarta Selatan', 'Kebayoran Baru', 'Kramat Pela', 'Jl. Gandaria I No. 28, Kramat Pela, Kebayoran Baru, Jakarta Selatan', '081326020008'],
+
+            // Bisnis Digital (Angkatan 2023 - 2026)
+            ['2303010001', 'Andika Saputra', 'D4 Bisnis Digital', 6, $dosenPaBd->id, 'bd', 2023, 'L', 'Bandung', 'Antapani', 'Antapani Tengah', 'Jl. Antapani Lama No. 77, Antapani Tengah, Antapani, Bandung', '081523030001'],
+            ['2303010002', 'Melati Puspita', 'D4 Bisnis Digital', 6, $dosenPaBd->id, 'bd', 2023, 'P', 'Surabaya', 'Gubeng', 'Airlangga', 'Jl. Raya Gubeng No. 41, Airlangga, Gubeng, Surabaya', '081523030002'],
+            ['2403010003', 'Hafiz Hidayat', 'D4 Bisnis Digital', 4, $dosenPaBd->id, 'bd', 2024, 'L', 'Sleman', 'Depok', 'Condongcatur', 'Jl. Gejayan No. 122, Condongcatur, Depok, Sleman', '081524030003'],
+            ['2403010004', 'Putri Maharani', 'D4 Bisnis Digital', 4, $dosenPaBd->id, 'bd', 2024, 'P', 'Bogor', 'Bogor Timur', 'Baranangsiang', 'Jl. Siliwangi No. 38, Baranangsiang, Bogor Timur, Bogor', '081524030004'],
+            ['2503010005', 'Ilham Nugraha', 'D4 Bisnis Digital', 2, $dosenPaBd->id, 'bd', 2025, 'L', 'Bandung', 'Cicendo', 'Pasir Kaliki', 'Jl. Pasir Kaliki No. 95, Pasir Kaliki, Cicendo, Bandung', '081525030005'],
+            ['2503010006', 'Shafira Dewi', 'D4 Bisnis Digital', 2, $dosenPaBd->id, 'bd', 2025, 'P', 'Semarang', 'Semarang Tengah', 'Sekayu', 'Jl. Pemuda No. 142, Sekayu, Semarang Tengah, Semarang', '081525030006'],
+            ['2603010007', 'Raflyansyah Putra', 'D4 Bisnis Digital', 1, $dosenPaBd->id, 'bd', 2026, 'L', 'Depok', 'Pancoran Mas', 'Depok Jaya', 'Jl. Nusantara Raya No. 67, Depok Jaya, Pancoran Mas, Depok', '081526030007'],
+            ['2603010008', 'Alika Salsabila', 'D4 Bisnis Digital', 1, $dosenPaBd->id, 'bd', 2026, 'P', 'Bandung', 'Lengkong', 'Turangga', 'Jl. Turangga No. 51, Turangga, Lengkong, Bandung', '081526030008'],
+        ];
+
+        $cohortStudents = [];
+        foreach ($cohortBlueprints as $idx => [$nim, $fullName, $prodiName, $sem, $advisorId, $prodiKey, $cohortYear, $gender, $city, $district, $village, $address, $phone]) {
+            $cohortStudents[] = [
+                'user' => User::query()->create([
+                    'sso_sub' => "oidc-mhs-{$nim}",
+                    'identifier' => $nim,
+                    'name' => $fullName,
+                    'email' => "{$nim}@poltekmi.ac.id",
+                    'role' => 'mahasiswa',
+                    'prodi' => $prodiName,
+                    'semester' => $sem,
+                    'cohort_year' => $cohortYear,
+                    'gender' => $gender,
+                    'phone' => $phone,
+                    'city' => $city,
+                    'district' => $district,
+                    'village' => $village,
+                    'address' => $address,
+                    'advisor_id' => $advisorId,
+                    'privacy_accepted_at' => $now->copy()->subDays(3 + ($idx % 7)),
+                    'password' => $password,
+                ]),
+                'prodi_key' => $prodiKey,
+                'cohort' => $cohortYear,
+            ];
+        }
+
+        // 3. Periods (2023 - 2026) & 3 Programs
+        foreach ([
+            ['code' => '20231', 'name' => '2023/2024 Ganjil', 'start_date' => '2023-09-04', 'end_date' => '2024-01-26', 'is_active' => false],
+            ['code' => '20232', 'name' => '2023/2024 Genap', 'start_date' => '2024-02-12', 'end_date' => '2024-07-05', 'is_active' => false],
+            ['code' => '20241', 'name' => '2024/2025 Ganjil', 'start_date' => '2024-09-02', 'end_date' => '2025-01-24', 'is_active' => false],
+            ['code' => '20242', 'name' => '2024/2025 Genap', 'start_date' => '2025-02-17', 'end_date' => '2025-07-11', 'is_active' => false],
+            ['code' => '20251', 'name' => '2025/2026 Ganjil', 'start_date' => '2025-09-01', 'end_date' => '2026-01-24', 'is_active' => false],
+        ] as $pData) {
+            AcademicPeriod::query()->create($pData);
+        }
 
         $period = AcademicPeriod::query()->create([
             'code' => '20252',
@@ -181,6 +327,14 @@ class DatabaseSeeder extends Seeder
             'is_active' => true,
         ]);
 
+        AcademicPeriod::query()->create([
+            'code' => '20261',
+            'name' => '2026/2027 Ganjil (Persiapan)',
+            'start_date' => '2026-09-07',
+            'end_date' => '2027-01-22',
+            'is_active' => false,
+        ]);
+
         $trpl = Program::query()->create([
             'code' => 'TRPL',
             'name' => 'Teknologi Rekayasa Perangkat Lunak',
@@ -188,14 +342,21 @@ class DatabaseSeeder extends Seeder
             'kaprodi_id' => $kaprodi->id,
         ]);
 
-        $mi = Program::query()->create([
-            'code' => 'MI',
-            'name' => 'Manajemen Informatika',
-            'degree' => 'D3',
-            'kaprodi_id' => $kaprodi->id,
+        $trm = Program::query()->create([
+            'code' => 'TRM',
+            'name' => 'Teknologi Rekayasa Multimedia',
+            'degree' => 'D4',
+            'kaprodi_id' => $kaprodiTrm->id,
         ]);
 
-        // 4. Courses & Classes
+        $bd = Program::query()->create([
+            'code' => 'BD',
+            'name' => 'Bisnis Digital',
+            'degree' => 'D4',
+            'kaprodi_id' => $kaprodiBd->id,
+        ]);
+
+        // 4. Courses & Classes (TRPL, TRM, BD across Semester 1, 2, 4, 6)
         $cRpl = Course::query()->create([
             'program_id' => $trpl->id,
             'code' => 'TRPL401',
@@ -223,13 +384,114 @@ class DatabaseSeeder extends Seeder
             'description' => 'Perancangan relasional normalisasi BCNF, indexing PostgreSQL, backup inkremental, dan kontrol akses data UU PDP.',
         ]);
 
-        $cSec = Course::query()->create([
-            'program_id' => $mi->id,
-            'code' => 'MI304',
-            'name' => 'Keamanan Aplikasi & Identitas Digital',
-            'sks' => 2,
+        $cQa = Course::query()->create([
+            'program_id' => $trpl->id,
+            'code' => 'TRPL404',
+            'name' => 'Pengujian & Penjaminan Mutu Perangkat Lunak',
+            'sks' => 3,
             'semester' => 4,
-            'description' => 'Autentikasi OAuth 2.0 / OIDC PKCE, manajemen RBAC, Signed URL object storage, dan audit log immutable.',
+            'description' => 'Automated testing PHPUnit/Feature test, validasi black-box & boundary value, serta manajemen cacat mutu.',
+        ]);
+
+        $cTrpl1 = Course::query()->create([
+            'program_id' => $trpl->id,
+            'code' => 'TRPL101',
+            'name' => 'Algoritma & Pemrograman Terstruktur',
+            'sks' => 3,
+            'semester' => 1,
+            'description' => 'Logika algoritmik, struktur kontrol, fungsi modular, serta dasar pemecahan masalah rekayasa perangkat lunak.',
+        ]);
+
+        $cTrpl2 = Course::query()->create([
+            'program_id' => $trpl->id,
+            'code' => 'TRPL202',
+            'name' => 'Struktur Data & Pemrograman Berorientasi Objek',
+            'sks' => 4,
+            'semester' => 2,
+            'description' => 'Implementasi struktur data dinamis, abstraksi kelas, enkapsulasi, pewarisan, dan pola desain dasar.',
+        ]);
+
+        $cTrpl6 = Course::query()->create([
+            'program_id' => $trpl->id,
+            'code' => 'TRPL601',
+            'name' => 'Arsitektur Cloud & DevOps Terapan',
+            'sks' => 3,
+            'semester' => 6,
+            'description' => 'Kontainerisasi layanan, CI/CD otomatis, observabilitas sistem produksi, serta skalabilitas aplikasi enterprise.',
+        ]);
+
+        // Teknologi Rekayasa Multimedia (TRM)
+        $cTrm1 = Course::query()->create([
+            'program_id' => $trm->id,
+            'code' => 'TRM101',
+            'name' => 'Dasar Desain Grafis & Tipografi Digital',
+            'sks' => 3,
+            'semester' => 1,
+            'description' => 'Prinsip komposisi visual, teori warna, grid editorial, dan perancangan aset vektor untuk media interaktif.',
+        ]);
+
+        $cTrm2 = Course::query()->create([
+            'program_id' => $trm->id,
+            'code' => 'TRM202',
+            'name' => 'Animasi 2D & Motion Graphics',
+            'sks' => 3,
+            'semester' => 2,
+            'description' => 'Teknik keyframing, prinsip 12 animasi, compositing digital, dan produksi motion graphics edukatif.',
+        ]);
+
+        $cTrm4 = Course::query()->create([
+            'program_id' => $trm->id,
+            'code' => 'TRM401',
+            'name' => 'Pemodelan 3D & Aset Interaktif',
+            'sks' => 4,
+            'semester' => 4,
+            'description' => 'Pemodelan poligonal, UV mapping, texturing PBR, rigging dasar, dan optimasi aset 3D real-time.',
+        ]);
+
+        $cTrm6 = Course::query()->create([
+            'program_id' => $trm->id,
+            'code' => 'TRM601',
+            'name' => 'Produksi Virtual Reality & Game Terapan',
+            'sks' => 3,
+            'semester' => 6,
+            'description' => 'Pengembangan simulasi interaktif berbasis XR, manajemen scene real-time, dan uji pengalaman pengguna imersif.',
+        ]);
+
+        // Bisnis Digital (BD)
+        $cBd1 = Course::query()->create([
+            'program_id' => $bd->id,
+            'code' => 'BD101',
+            'name' => 'Pengantar Ekonomi & Transformasi Bisnis Digital',
+            'sks' => 3,
+            'semester' => 1,
+            'description' => 'Ekosistem ekonomi platform, model bisnis digital, transformasi rantai nilai, dan literasi data usaha.',
+        ]);
+
+        $cBd2 = Course::query()->create([
+            'program_id' => $bd->id,
+            'code' => 'BD202',
+            'name' => 'Riset Pasar & Perilaku Konsumen Digital',
+            'sks' => 3,
+            'semester' => 2,
+            'description' => 'Pemetaan customer journey omnichannel, analisis sentimen pasar, dan validasi nilai produk berbasis survei.',
+        ]);
+
+        $cBd4 = Course::query()->create([
+            'program_id' => $bd->id,
+            'code' => 'BD401',
+            'name' => 'Strategi Pemasaran Digital & Analitik',
+            'sks' => 3,
+            'semester' => 4,
+            'description' => 'Optimasi SEO/SEM, metrik konversi corong akuisisi, analitik kampanye kinerja, dan CRM terpadu.',
+        ]);
+
+        $cBd6 = Course::query()->create([
+            'program_id' => $bd->id,
+            'code' => 'BD601',
+            'name' => 'E-Commerce Enterprise & Bisnis Platform',
+            'sks' => 3,
+            'semester' => 6,
+            'description' => 'Tata kelola marketplace, logistik digital, integrasi pembayaran, serta kepatuhan privasi konsumen UU PDP.',
         ]);
 
         $clsRpl = CourseClass::query()->create([
@@ -268,20 +530,158 @@ class DatabaseSeeder extends Seeder
             'capacity' => 40,
         ]);
 
-        $clsSec = CourseClass::query()->create([
+        $clsQa = CourseClass::query()->create([
             'academic_period_id' => $period->id,
-            'course_id' => $cSec->id,
+            'course_id' => $cQa->id,
+            'dosen_id' => $dosenPa->id,
+            'code' => 'TRPL404-A',
+            'section_name' => 'Kelas TRPL 4A',
+            'schedule_day' => 'Kamis',
+            'schedule_time' => '13:00 - 15:30',
+            'room' => 'Lab Pengujian 1',
+            'capacity' => 36,
+        ]);
+
+        $clsTrpl1 = CourseClass::query()->create([
+            'academic_period_id' => $period->id,
+            'course_id' => $cTrpl1->id,
             'dosen_id' => $dosen->id,
-            'code' => 'MI304-B',
-            'section_name' => 'Kelas MI 4B',
+            'code' => 'TRPL101-A',
+            'section_name' => 'Kelas TRPL 1A',
+            'schedule_day' => 'Selasa',
+            'schedule_time' => '08:00 - 10:30',
+            'room' => 'Lab Pemrograman 1',
+            'capacity' => 40,
+        ]);
+
+        $clsTrpl2 = CourseClass::query()->create([
+            'academic_period_id' => $period->id,
+            'course_id' => $cTrpl2->id,
+            'dosen_id' => $dosen->id,
+            'code' => 'TRPL202-A',
+            'section_name' => 'Kelas TRPL 2A',
             'schedule_day' => 'Jumat',
-            'schedule_time' => '08:00 - 09:40',
-            'room' => 'Lab Jaringan 1',
+            'schedule_time' => '08:00 - 11:20',
+            'room' => 'Lab Komputer 2',
+            'capacity' => 38,
+        ]);
+
+        $clsTrpl6 = CourseClass::query()->create([
+            'academic_period_id' => $period->id,
+            'course_id' => $cTrpl6->id,
+            'dosen_id' => $dosen->id,
+            'code' => 'TRPL601-A',
+            'section_name' => 'Kelas TRPL 6A',
+            'schedule_day' => 'Selasa',
+            'schedule_time' => '13:00 - 15:30',
+            'room' => 'Lab Cloud & Jaringan',
+            'capacity' => 36,
+        ]);
+
+        $clsTrm1 = CourseClass::query()->create([
+            'academic_period_id' => $period->id,
+            'course_id' => $cTrm1->id,
+            'dosen_id' => $dosenPaTrm->id,
+            'code' => 'TRM101-A',
+            'section_name' => 'Kelas TRM 1A',
+            'schedule_day' => 'Senin',
+            'schedule_time' => '10:30 - 13:00',
+            'room' => 'Studio Desain 1',
+            'capacity' => 36,
+        ]);
+
+        $clsTrm2 = CourseClass::query()->create([
+            'academic_period_id' => $period->id,
+            'course_id' => $cTrm2->id,
+            'dosen_id' => $dosenPaTrm->id,
+            'code' => 'TRM202-A',
+            'section_name' => 'Kelas TRM 2A',
+            'schedule_day' => 'Rabu',
+            'schedule_time' => '08:00 - 10:30',
+            'room' => 'Studio Animasi 2',
+            'capacity' => 36,
+        ]);
+
+        $clsTrm4 = CourseClass::query()->create([
+            'academic_period_id' => $period->id,
+            'course_id' => $cTrm4->id,
+            'dosen_id' => $kaprodiTrm->id,
+            'code' => 'TRM401-A',
+            'section_name' => 'Kelas TRM 4A',
+            'schedule_day' => 'Kamis',
+            'schedule_time' => '08:00 - 11:20',
+            'room' => 'Lab 3D & Rendering',
             'capacity' => 32,
         ]);
 
-        // 5. Enrollments
-        foreach ([$clsRpl, $clsWeb, $clsDb, $clsSec] as $cls) {
+        $clsTrm6 = CourseClass::query()->create([
+            'academic_period_id' => $period->id,
+            'course_id' => $cTrm6->id,
+            'dosen_id' => $kaprodiTrm->id,
+            'code' => 'TRM601-A',
+            'section_name' => 'Kelas TRM 6A',
+            'schedule_day' => 'Jumat',
+            'schedule_time' => '13:30 - 16:00',
+            'room' => 'Studio XR & Game',
+            'capacity' => 30,
+        ]);
+
+        $clsBd1 = CourseClass::query()->create([
+            'academic_period_id' => $period->id,
+            'course_id' => $cBd1->id,
+            'dosen_id' => $dosenPaBd->id,
+            'code' => 'BD101-A',
+            'section_name' => 'Kelas BD 1A',
+            'schedule_day' => 'Senin',
+            'schedule_time' => '13:00 - 15:30',
+            'room' => 'Ruang Teori A-102',
+            'capacity' => 40,
+        ]);
+
+        $clsBd2 = CourseClass::query()->create([
+            'academic_period_id' => $period->id,
+            'course_id' => $cBd2->id,
+            'dosen_id' => $dosenPaBd->id,
+            'code' => 'BD202-A',
+            'section_name' => 'Kelas BD 2A',
+            'schedule_day' => 'Selasa',
+            'schedule_time' => '09:30 - 12:00',
+            'room' => 'Ruang Riset Bisnis',
+            'capacity' => 40,
+        ]);
+
+        $clsBd4 = CourseClass::query()->create([
+            'academic_period_id' => $period->id,
+            'course_id' => $cBd4->id,
+            'dosen_id' => $kaprodiBd->id,
+            'code' => 'BD401-A',
+            'section_name' => 'Kelas BD 4A',
+            'schedule_day' => 'Rabu',
+            'schedule_time' => '09:30 - 12:00',
+            'room' => 'Lab Digital Marketing',
+            'capacity' => 38,
+        ]);
+
+        $clsBd6 = CourseClass::query()->create([
+            'academic_period_id' => $period->id,
+            'course_id' => $cBd6->id,
+            'dosen_id' => $dosenPaBd->id,
+            'code' => 'BD601-A',
+            'section_name' => 'Kelas BD 6A',
+            'schedule_day' => 'Kamis',
+            'schedule_time' => '13:30 - 16:00',
+            'room' => 'Ruang Inkubator Bisnis',
+            'capacity' => 36,
+        ]);
+
+        $allClasses = [
+            $clsRpl, $clsWeb, $clsDb, $clsQa, $clsTrpl1, $clsTrpl2, $clsTrpl6,
+            $clsTrm1, $clsTrm2, $clsTrm4, $clsTrm6,
+            $clsBd1, $clsBd2, $clsBd4, $clsBd6,
+        ];
+
+        // 5. Enrollments across all 4 cohorts & 3 programs
+        foreach ([$clsRpl, $clsWeb, $clsDb, $clsQa, $clsTrpl6] as $cls) {
             foreach ([$mhs1, $mhs2, $mhs3] as $student) {
                 Enrollment::query()->create([
                     'class_id' => $cls->id,
@@ -292,8 +692,8 @@ class DatabaseSeeder extends Seeder
                 ]);
             }
         }
-        // Enroll mhsBaru in 2 classes
-        foreach ([$clsRpl, $clsWeb] as $cls) {
+        // Enroll mhsBaru in 4 TRPL classes (leaving TRM401-A available for CSV Enrollment Import demo/test)
+        foreach ([$clsRpl, $clsWeb, $clsDb, $clsQa] as $cls) {
             Enrollment::query()->create([
                 'class_id' => $cls->id,
                 'student_id' => $mhsBaru->id,
@@ -301,6 +701,39 @@ class DatabaseSeeder extends Seeder
                 'source' => 'csv_import',
                 'enrolled_at' => $now->copy()->subDays(2),
             ]);
+        }
+
+        $enrollmentMatrix = [
+            'trpl' => [
+                2024 => [$clsRpl, $clsWeb, $clsDb, $clsQa],
+                2025 => [$clsTrpl2, $clsTrpl1],
+                2026 => [$clsTrpl1],
+            ],
+            'trm' => [
+                2023 => [$clsTrm6, $clsTrm4],
+                2024 => [$clsTrm4, $clsTrm2],
+                2025 => [$clsTrm2],
+                2026 => [$clsTrm1],
+            ],
+            'bd' => [
+                2023 => [$clsBd6, $clsBd4],
+                2024 => [$clsBd4, $clsBd2],
+                2025 => [$clsBd2],
+                2026 => [$clsBd1],
+            ],
+        ];
+
+        foreach ($cohortStudents as $entry) {
+            $targetClasses = $enrollmentMatrix[$entry['prodi_key']][$entry['cohort']] ?? [];
+            foreach ($targetClasses as $cls) {
+                Enrollment::query()->create([
+                    'class_id' => $cls->id,
+                    'student_id' => $entry['user']->id,
+                    'status' => 'aktif',
+                    'source' => 'csv_import',
+                    'enrolled_at' => $now->copy()->subDays(10),
+                ]);
+            }
         }
 
         // 6. RPS & 16 Sessions per class
@@ -347,14 +780,30 @@ class DatabaseSeeder extends Seeder
             $clsRpl->id => 'disetujui',
             $clsWeb->id => 'disetujui',
             $clsDb->id => 'diajukan', // waiting for Kaprodi validation!
-            $clsSec->id => 'draf',
+            $clsQa->id => 'disetujui',
+            $clsTrpl1->id => 'disetujui',
+            $clsTrpl2->id => 'disetujui',
+            $clsTrpl6->id => 'disetujui',
+            $clsTrm1->id => 'disetujui',
+            $clsTrm2->id => 'disetujui',
+            $clsTrm4->id => 'disetujui',
+            $clsTrm6->id => 'draf',
+            $clsBd1->id => 'disetujui',
+            $clsBd2->id => 'disetujui',
+            $clsBd4->id => 'diajukan',
+            $clsBd6->id => 'disetujui',
         ];
 
-        foreach ([$clsRpl, $clsWeb, $clsDb, $clsSec] as $cls) {
-            $status = $rpsStatusMap[$cls->id];
+        foreach ($allClasses as $cls) {
+            $status = $rpsStatusMap[$cls->id] ?? 'disetujui';
+            $reviewerId = match ($cls->course->program_id) {
+                $trm->id => $kaprodiTrm->id,
+                $bd->id => $kaprodiBd->id,
+                default => $kaprodi->id,
+            };
             Rps::query()->create([
                 'class_id' => $cls->id,
-                'overview' => 'Rancangan Pembelajaran Semester (RPS) terstruktur 16 pertemuan berbasis capaian CPL-TRPL Politeknik Mardira Indonesia.',
+                'overview' => "Rancangan Pembelajaran Semester (RPS) terstruktur 16 pertemuan berbasis capaian CPL-{$cls->course->program->code} Politeknik Mardira Indonesia.",
                 'cpmk' => [
                     ['code' => 'CPMK-01', 'description' => 'Mampu menganalisis kebutuhan sistem dan memodelkan solusi secara terstruktur.'],
                     ['code' => 'CPMK-02', 'description' => 'Mampu mengimplementasikan standar mutu, keamanan identitas SSO, dan tata kelola data UU PDP.'],
@@ -362,13 +811,14 @@ class DatabaseSeeder extends Seeder
                 ],
                 'weights' => GradeCalculator::DEFAULT_WEIGHTS,
                 'status' => $status,
-                'reviewed_by' => $status === 'disetujui' ? $kaprodi->id : null,
+                'reviewed_by' => $status === 'disetujui' ? $reviewerId : null,
                 'reviewer_notes' => $status === 'disetujui' ? 'RPS lengkap 16 sesi dan bobot penilaian valid 100%. Disetujui untuk semester berjalan.' : null,
                 'submitted_at' => in_array($status, ['disetujui', 'diajukan'], true) ? $now->copy()->subDays(10) : null,
                 'approved_at' => $status === 'disetujui' ? $now->copy()->subDays(8) : null,
             ]);
 
             $topics = $sessionTopicsByClass[$cls->id] ?? array_map(fn ($i) => "Pertemuan {$i}: Pokok Bahasan {$cls->course->name}", range(1, 16));
+            $isCoreShowcase = in_array($cls->id, [$clsRpl->id, $clsWeb->id, $clsDb->id, $clsQa->id], true);
             for ($n = 1; $n <= 16; $n++) {
                 $session = CourseSession::query()->create([
                     'class_id' => $cls->id,
@@ -382,7 +832,7 @@ class DatabaseSeeder extends Seeder
                     'is_published' => $n <= 10 || $status === 'disetujui',
                 ]);
 
-                if ($n <= 6) {
+                if (($isCoreShowcase && $n <= 6) || (! $isCoreShowcase && $n <= 2)) {
                     Material::query()->create([
                         'course_session_id' => $session->id,
                         'title' => "Modul Sesi {$n}: {$topics[$n - 1]}.pdf",
@@ -390,7 +840,7 @@ class DatabaseSeeder extends Seeder
                         'description' => "Bahan ajar resmi pertemuan {$n} kelas {$cls->code} untuk diunduh melalui Signed URL sementara.",
                         'file_name' => "modul-{$cls->code}-s{$n}.pdf",
                         'file_size_kb' => 840 + ($n * 120),
-                        'preview_content' => "RINGKASAN MODUL PERTEMUAN {$n} — {$cls->course->name}\n\n1. Tujuan Instruksional:\nMahasiswa mampu memahami {$topics[$n - 1]} dan menerapkannya pada studi kasus industri vokasi.\n\n2. Pokok Pembahasan:\n- Konsep inti & arsitektur terstandar\n- Latihan studi kasus di laboratorium\n- Daftar periksa validasi luaran mingguan\n\nDokumen ini disajikan melalui Signed URL eksklusif berdurasi 5 menit (FR-KLS-08).",
+                        'preview_content' => "RINGKASAN MODUL PERTEMUAN {$n} - {$cls->course->name}\n\n1. Tujuan Instruksional:\nMahasiswa mampu memahami {$topics[$n - 1]} dan menerapkannya pada studi kasus industri vokasi.\n\n2. Pokok Pembahasan:\n- Konsep inti & arsitektur terstandar\n- Latihan studi kasus di laboratorium\n- Daftar periksa validasi luaran mingguan\n\nDokumen ini disajikan melalui Signed URL eksklusif berdurasi 5 menit (FR-KLS-08).",
                         'download_count' => 14 + $n,
                     ]);
 
@@ -411,7 +861,7 @@ class DatabaseSeeder extends Seeder
                     }
 
                     if ($cls->id === $clsRpl->id && in_array($n, [1, 5], true)) {
-                        $poll = \App\Models\SessionPoll::query()->create([
+                        $poll = SessionPoll::query()->create([
                             'course_session_id' => $session->id,
                             'created_by' => $dosen->id,
                             'question' => $n === 1
@@ -419,16 +869,16 @@ class DatabaseSeeder extends Seeder
                                 : 'Bagaimana tingkat pemahaman Anda terhadap klasifikasi Kebutuhan Fungsional & Non-Fungsional (FURPS)?',
                             'options' => $n === 1
                                 ? ['Teknik Elisitasi & Wawancara Klien', 'Pemodelan Problem Tree & BPMN', 'Penyusunan Spesifikasi SRS IEEE 830', 'Prototyping & Uji Kegunaan']
-                                : ['Sangat Paham — Siap Praktik', 'Cukup Paham — Butuh 1 Contoh Lagi', 'Masih Bingung di Bagian Non-Fungsional'],
+                                : ['Sangat Paham, Siap Praktik', 'Cukup Paham - Butuh 1 Contoh Lagi', 'Masih Bingung di Bagian Non-Fungsional'],
                             'is_active' => true,
                         ]);
 
-                        \App\Models\SessionPollVote::query()->create([
+                        SessionPollVote::query()->create([
                             'session_poll_id' => $poll->id,
                             'user_id' => $mhs2->id,
                             'option_index' => 0,
                         ]);
-                        \App\Models\SessionPollVote::query()->create([
+                        SessionPollVote::query()->create([
                             'session_poll_id' => $poll->id,
                             'user_id' => $mhs3->id,
                             'option_index' => 1,
@@ -687,21 +1137,45 @@ class DatabaseSeeder extends Seeder
             'is_open' => true,
         ]);
 
-        // 10. Grades seed & recalculate
-        foreach ([$clsRpl, $clsWeb, $clsDb, $clsSec] as $cls) {
+        // 10. Grades seed & recalculate across all 3 programs & 4 cohorts
+        foreach ([$clsRpl, $clsWeb, $clsDb, $clsQa] as $cls) {
             foreach ([$mhs1, $mhs2, $mhs3] as $idx => $student) {
-                Grade::query()->create([
-                    'class_id' => $cls->id,
-                    'student_id' => $student->id,
-                    'presensi_score' => $idx === 2 ? 60 : 100,
-                    'tugas_score' => $idx === 0 ? 90 : ($idx === 1 ? 86 : 68),
-                    'kuis_score' => $idx === 0 ? 88 : ($idx === 1 ? 82 : 62),
-                    'uts_score' => $idx === 0 ? 87 : ($idx === 1 ? 84 : 64),
-                    'uas_score' => $idx === 0 ? 89 : ($idx === 1 ? 85 : 66),
-                    'is_published' => $cls->id === $clsWeb->id,
-                    'published_at' => $cls->id === $clsWeb->id ? $now->copy()->subDays(1) : null,
-                ]);
+                Grade::query()->updateOrCreate(
+                    ['class_id' => $cls->id, 'student_id' => $student->id],
+                    [
+                        'presensi_score' => $idx === 2 ? 60 : 100,
+                        'tugas_score' => $idx === 0 ? 90 : ($idx === 1 ? 86 : 68),
+                        'kuis_score' => $idx === 0 ? 88 : ($idx === 1 ? 82 : 62),
+                        'uts_score' => $idx === 0 ? 87 : ($idx === 1 ? 84 : 64),
+                        'uas_score' => $idx === 0 ? 89 : ($idx === 1 ? 85 : 66),
+                        'is_published' => $cls->id === $clsWeb->id,
+                        'published_at' => $cls->id === $clsWeb->id ? $now->copy()->subDays(1) : null,
+                    ]
+                );
             }
+        }
+
+        // Seed published/draft grades across TRM, BD, and additional TRPL cohort classes
+        foreach ($cohortStudents as $idx => $entry) {
+            $targetClasses = $enrollmentMatrix[$entry['prodi_key']][$entry['cohort']] ?? [];
+            foreach ($targetClasses as $cIdx => $cls) {
+                $base = 76 + (($idx + $cIdx) % 4) * 5;
+                Grade::query()->updateOrCreate(
+                    ['class_id' => $cls->id, 'student_id' => $entry['user']->id],
+                    [
+                        'presensi_score' => $idx % 5 === 0 ? 72 : 95,
+                        'tugas_score' => min(98, $base + 4),
+                        'kuis_score' => min(96, $base + 1),
+                        'uts_score' => $base,
+                        'uas_score' => min(97, $base + 3),
+                        'is_published' => $cIdx === 0 || $cls->id === $clsWeb->id,
+                        'published_at' => ($cIdx === 0 || $cls->id === $clsWeb->id) ? $now->copy()->subDays(1) : null,
+                    ]
+                );
+            }
+        }
+
+        foreach ($allClasses as $cls) {
             GradeCalculator::recalculateClass($cls);
         }
 
@@ -773,6 +1247,22 @@ class DatabaseSeeder extends Seeder
             'student_id' => $mhs1->id,
             'topic' => 'Evaluasi Performa Tengah Semester Awal',
             'note' => 'Progres belajar sangat konsisten (presensi 100%, nilai rata-rata di atas 88). Direkomendasikan menjadi asisten proyek praktikum.',
+            'risk_level' => 'normal',
+        ]);
+
+        AdvisingNote::query()->create([
+            'advisor_id' => $dosenPaTrm->id,
+            'student_id' => $cohortStudents[6]['user']->id, // Kevin Wijaya - TRM 2023
+            'topic' => 'Persiapan Proyek Akhir XR & Portofolio Aset 3D',
+            'note' => 'Progres rendering aset 3D sangat baik. Siap diarahkan memilih topik Tugas Akhir produksi VR.',
+            'risk_level' => 'normal',
+        ]);
+
+        AdvisingNote::query()->create([
+            'advisor_id' => $dosenPaBd->id,
+            'student_id' => $cohortStudents[14]['user']->id, // Andika Saputra - BD 2023
+            'topic' => 'Evaluasi Studi Kasus E-Commerce & Kepatuhan Data',
+            'note' => 'Analitik kampanye dan laporan riset pasar mencapai target capaian pembelajaran prodi Bisnis Digital.',
             'risk_level' => 'normal',
         ]);
 
@@ -873,6 +1363,7 @@ class DatabaseSeeder extends Seeder
         }
 
         DataRetentionPolicy::ensureDefaults();
+        AcademicEventCategory::ensureDefaults();
 
         RbacService::syncCatalogAndPresets();
     }
